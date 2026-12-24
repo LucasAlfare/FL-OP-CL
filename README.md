@@ -30,7 +30,7 @@ Cards define behavior. The execution environment determines how that behavior af
 
 ## Language Format
 
-The official textual representation uses **TOML 1.0**.
+The official textual representation uses JSON. 
 
 The language includes structures for:
 
