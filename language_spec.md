@@ -1,4 +1,4 @@
-# DSL One Piece TCG 1.2
+# DSL One Piece TCG 1.3
 
 Status: especificação normativa para representação de cartas e implementação da engine.
 
@@ -50,7 +50,7 @@ Cada carta é um objeto JSON com os seguintes campos:
 
 | Campo | Tipo | Obrigatório | Significado |
 |---|---|---:|---|
-| `dsl_version` | string | Sim | Deve ser `"1.2"`. |
+| `dsl_version` | string | Sim | Deve ser `"1.3"`. |
 | `rules_version` | string | Sim | Versão das regras usadas na tradução. |
 | `id` | string | Sim | Identificador oficial da carta. |
 | `name` | string | Sim | Nome impresso. |
@@ -96,7 +96,7 @@ Campos adicionais permitidos conforme o tipo:
 - `id`: identificador local e estável da habilidade.
 - `condition`: condição de ativação ou aplicação.
 - `cost`: lista de custos.
-- `optional`: permite que o controlador recuse a habilidade ou o efeito ao qual o custo está associado.
+- `optional`: permite que o jogador recuse a habilidade ou o efeito ao qual o custo está associado.
 - `once_per_turn`: limita a uma utilização por turno e por instância da carta.
 - `once_per_turn_key`: compartilha a mesma limitação entre habilidades que usam a mesma chave.
 - `don_requirement`: exige DON!! anexados à carta que é a fonte da habilidade.
@@ -569,6 +569,65 @@ Exemplo: até dois Personagens com trait Rocks Pirates, nomes diferentes e custo
 }
 ```
 
+### Seleção agrupada
+
+A seleção agrupada permite selecionar cartas pertencentes a grupos independentes, cada um com seus próprios critérios e limites de quantidade.
+
+É utilizada quando um texto determina seleções separadas com filtros diferentes, mas movimenta todas as cartas selecionadas como um único conjunto.
+
+Cada grupo é um seletor completo e independente.
+
+A operação que recebe `select_groups` deve:
+
+* Resolver cada grupo conforme seu próprio filtro e limite.
+
+* Impedir que uma mesma instância seja selecionada mais de uma vez entre os grupos.
+
+* Preservar a associação de cada carta ao grupo que a selecionou durante a decisão.
+
+* Reunir todas as cartas selecionadas em um conjunto final.
+
+* Aplicar a movimentação ao conjunto final.
+
+* Aplicar a ordenação conjunta quando `order` permitir.
+
+Uma carta que satisfaz mais de um grupo não pode ser selecionada duas vezes. A seleção deve considerar as escolhas já realizadas nos grupos anteriores.
+
+A ordem dos grupos em `select_groups` determina a ordem em que suas decisões são apresentadas, não a ordem final de movimentação das cartas.
+
+Exemplo conceitual:
+
+```json
+{
+  "select_groups": [
+    {
+      "zone": "FIELD",
+      "owner": "OPPONENT",
+      "filter": {
+        "all": [
+          {"card_type": "CHARACTER"},
+          {"cost": {"cmp": "le", "value": 6}}
+        ]
+      },
+      "count": {"up_to": 1},
+      "chooser": "SELF"
+    },
+    {
+      "zone": "FIELD",
+      "owner": "OPPONENT",
+      "filter": {
+        "all": [
+          {"card_type": "CHARACTER"},
+          {"cost": {"cmp": "le", "value": 5}}
+        ]
+      },
+      "count": {"up_to": 1},
+      "chooser": "SELF"
+    }
+  ]
+}
+```
+
 ### 9\. Operações
 
 Operações são os efeitos executados depois do pagamento dos custos.
@@ -837,9 +896,78 @@ Devolve cartas selecionadas à mão de seus proprietários.
 
 Coloca cartas no topo ou fundo do deck.
 
+A operação aceita duas formas de seleção:
+
+* `select`: seleção simples, utilizando um único seletor.
+
+* `select_groups`: seleção composta, utilizando múltiplos seletores independentes.
+
+Exatamente uma dessas propriedades deve ser informada.
+
 `position` aceita `TOP` ou `BOTTOM`.
 
-Quando múltiplas cartas são colocadas no topo, a ordem deve ser definida por uma decisão quando o texto permitir escolher a ordem. Caso contrário, a engine aplica a ordem determinada pelas regras.
+`order` aceita:
+
+* `RULES`: a ordem é determinada pelas regras aplicáveis. É o padrão quando omitido.
+
+* `CHOOSER`: o jogador indicado pelos seletores escolhe a ordem final do conjunto movimentado.
+
+Quando `order` é `CHOOSER`, a operação cria uma decisão `ORDER_CARDS` para determinar a sequência final das cartas.
+
+Na seleção agrupada, a decisão de ordenação considera todas as cartas selecionadas em todos os grupos, não apenas as cartas de um grupo individual.
+
+A seleção agrupada não altera a propriedade das cartas nem seus proprietários. Todas as cartas são movimentadas para o deck de seus respectivos proprietários, conforme as regras aplicáveis.
+
+Exemplo de seleção simples:
+
+```json
+{
+  "op": "place_on_deck",
+  "select": {
+    "zone": "FIELD",
+    "owner": "OPPONENT",
+    "count": {"up_to": 1},
+    "chooser": "SELF"
+  },
+  "position": "BOTTOM"
+}
+```
+
+Exemplo de seleção agrupada com ordenação conjunta:
+
+```json
+{
+  "op": "place_on_deck",
+  "select_groups": [
+    {
+      "zone": "FIELD",
+      "owner": "OPPONENT",
+      "filter": {
+        "all": [
+          {"card_type": "CHARACTER"},
+          {"cost": {"cmp": "le", "value": 6}}
+        ]
+      },
+      "count": {"up_to": 1},
+      "chooser": "SELF"
+    },
+    {
+      "zone": "FIELD",
+      "owner": "OPPONENT",
+      "filter": {
+        "all": [
+          {"card_type": "CHARACTER"},
+          {"cost": {"cmp": "le", "value": 5}}
+        ]
+      },
+      "count": {"up_to": 1},
+      "chooser": "SELF"
+    }
+  ],
+  "position": "BOTTOM",
+  "order": "CHOOSER"
+}
+```
 
 ### add_to_life
 
@@ -936,20 +1064,116 @@ Revelar não movimenta as cartas.
 
 Procura cartas em uma zona, normalmente o deck.
 
+Campos:
+
+| Campo      | Tipo       | Obrigatório | Significado                                                |
+| ---------- | ---------- | ----------- | ---------------------------------------------------------- |
+| op         | string     | Sim         | search.                                                    |
+| player     | player     | Sim         | Proprietário da zona examinada.                            |
+| zone       | zone       | Sim         | Zona na qual a busca ocorre.                               |
+| count      | expr       | Sim         | Quantidade de cartas examinadas.                           |
+| filter     | filter     | Não         | Critérios para selecionar cartas que podem ser escolhidas. |
+| take       | count_spec | Sim         | Quantidade de cartas que podem ser selecionadas.           |
+| to         | zone       | Sim         | Destino das cartas selecionadas.                           |
+| rest_to    | enum       | Sim         | Destino das cartas não selecionadas.                       |
+| chooser    | player     | Não         | Jogador que escolhe as cartas encontradas.                 |
+| reveal     | enum       | Não         | Define quais cartas examinadas são reveladas.              |
+| rest_order | enum       | Não         | Define quem determina a ordem das cartas não selecionadas. |
+
+`rest_to` aceita:
+
+* `DECK_BOTTOM`
+
+* `DECK_TOP`
+
+* `TRASH`
+
+`chooser` aceita:
+
+* `SELF`
+
+* `OPPONENT`
+
+`reveal` aceita:
+
+* `NONE`: nenhuma carta examinada é revelada por esta operação.
+
+* `TAKEN`: somente as cartas selecionadas são reveladas.
+
+* `ALL`: todas as cartas examinadas são reveladas.
+
+`rest_order` aceita:
+
+* `RULES`: a ordem é determinada pelas regras aplicáveis.
+
+* `CHOOSER`: o jogador que realiza a escolha determina a ordem das cartas não selecionadas.
+
+Padrões quando omitidos:
+
+* `chooser`: `SELF`.
+
+* `reveal`: `NONE`.
+
+* `rest_order`: `RULES`.
+
+A operação examina até a quantidade indicada por `count`, respeitando a quantidade efetivamente disponível na zona.
+
+O filtro determina quais cartas podem ser escolhidas. Cartas que não correspondem ao filtro não podem ser selecionadas, mas continuam fazendo parte do conjunto examinado.
+
+`take` determina quantas cartas correspondentes podem ser escolhidas. A seleção deve respeitar a quantidade disponível e os limites definidos pelo texto.
+
+As cartas selecionadas são movimentadas para `to`. As demais cartas examinadas são movimentadas para `rest_to`.
+
+Quando `rest_to` é `DECK_BOTTOM` ou `DECK_TOP`, a ordem das cartas não selecionadas é determinada por `rest_order`.
+
+Quando `rest_order` é `CHOOSER`, a engine cria uma decisão `ORDER_CARDS` para o jogador definido em `chooser`.
+
+A ordem das cartas não selecionadas é independente da ordem das cartas selecionadas.
+
+A operação não deve revelar automaticamente todas as cartas examinadas. O campo `reveal` determina explicitamente a informação compartilhada.
+
+Exemplo de busca com seleção e ordenação das cartas restantes:
+
+```json
+{
+  "op": "search",
+  "player": "SELF",
+  "zone": "DECK",
+  "count": 4,
+  "filter": {
+    "traits": "Cross Guild"
+  },
+  "take": {
+    "up_to": 1
+  },
+  "to": "HAND",
+  "rest_to": "DECK_BOTTOM",
+  "chooser": "SELF",
+  "reveal": "TAKEN",
+  "rest_order": "CHOOSER"
+}
+```
+
+Exemplo de busca que revela todas as cartas examinadas:
+
 ```json
 {
   "op": "search",
   "player": "SELF",
   "zone": "DECK",
   "count": 5,
-  "filter": {"traits": "Rocks Pirates"},
-  "take": {"up_to": 1},
+  "filter": {
+    "traits": "Rocks Pirates"
+  },
+  "take": {
+    "up_to": 1
+  },
   "to": "HAND",
-  "rest_to": "DECK_BOTTOM"
+  "rest_to": "DECK_BOTTOM",
+  "reveal": "ALL",
+  "rest_order": "RULES"
 }
 ```
-
-A operação revela as cartas examinadas quando o texto ou as regras exigirem. `take` determina quantas cartas podem ser escolhidas. `to` determina o destino das cartas escolhidas. `rest_to` determina o destino das cartas não escolhidas.
 
 ### shuffle
 
@@ -1066,6 +1290,32 @@ Concede uma keyword durante a duração indicada.
 ### forbid
 
 Impede uma ação definida por `action`, `player` e `target`.
+
+`target` pode ser:
+
+* um `selector`, quando a restrição se aplica a instâncias de cartas identificadas por zona, proprietário e critérios;
+
+* um `filter`, quando a restrição se aplica a qualquer carta que corresponda aos critérios no momento em que a ação é tentada.
+
+Quando `target` é um `filter`, a engine deve avaliar o filtro sobre a carta envolvida na ação no momento da validação. A restrição não fica limitada às cartas que existiam quando o efeito foi aplicado.
+
+Isso permite representar restrições globais sobre ações futuras, inclusive cartas que entrarem em uma zona depois da criação da restrição.
+
+Exemplo: impedir que o controlador jogue Personagens durante o restante do turno.
+
+```json
+{
+  "op": "forbid",
+  "action": "PLAY",
+  "player": "SELF",
+  "target": {
+    "card_type": "CHARACTER"
+  },
+  "duration": "THIS_TURN"
+}
+```
+
+A restrição é avaliada quando uma tentativa de jogo ocorre. Ela também se aplica a cartas que entrarem na mão depois da aplicação do efeito.
 
 ### negate_effects
 
@@ -1197,13 +1447,38 @@ Para impedir que cartas sejam escolhidas como alvo de ataque:
 ```json
 {
   "type": "restriction",
-  "target": {"zone": "FIELD", "owner": "SELF", "count": "all"},
+  "target": {
+    "zone": "FIELD",
+    "owner": "SELF",
+    "count": "all"
+  },
   "action": "ATTACK_TARGET",
   "player": "OPPONENT"
 }
 ```
 
 A engine verifica a restrição no momento de selecionar o alvo e ao validar a ação de ataque. Ela não impede a carta de atacar.
+
+O campo `target` também pode receber um `filter` em vez de um seletor.
+
+Quando recebe um filtro, a restrição é avaliada dinamicamente sobre a carta envolvida na ação. Isso permite que a habilidade restrinja ações envolvendo cartas que entrem em campo depois da ativação ou aplicação do efeito contínuo.
+
+Exemplo:
+
+```json
+{
+  "type": "restriction",
+  "target": {
+    "card_type": "CHARACTER",
+    "cost": {
+      "cmp": "le",
+      "value": 3
+    }
+  },
+  "action": "ATTACK",
+  "player": "OPPONENT"
+}
+```
 
 ### negate
 
@@ -1312,6 +1587,34 @@ Uma decisão pendente contém, conceitualmente:
 A engine não pode aceitar uma resposta que não esteja entre as opções válidas.
 
 Enquanto existir decisão pendente, nenhum jogador pode executar outra ação incompatível com a resolução em andamento.
+
+### Decisões de ordenação
+
+`ORDER_CARDS` representa uma decisão na qual o jogador responsável determina a sequência final de um conjunto de cartas.
+
+Essa decisão pode ser originada por:
+
+* `reorder`;
+
+* `place_on_deck` com `order: "CHOOSER"`;
+
+* `search` com `rest_order: "CHOOSER"`.
+
+A decisão deve identificar exatamente quais cartas pertencem ao conjunto a ser ordenado.
+
+Cada instância deve aparecer exatamente uma vez na resposta.
+
+A engine deve rejeitar:
+
+* cartas que não pertencem ao conjunto;
+
+* cartas repetidas;
+
+* omissão de cartas;
+
+* inclusão de instâncias inexistentes.
+
+A ordenação não pode alterar a propriedade das cartas nem modificar o destino definido pela operação original.
 
 ### 14\. Gatilhos por evento e substituições
 
@@ -1459,6 +1762,18 @@ A substituição só é oferecida quando todos os custos obrigatórios puderem s
 
 A restrição é avaliada no momento da seleção do alvo e na validação final do ataque. Não impede que a carta ataque, seja descansada ou seja afetada por efeitos que não envolvam seleção como alvo de ataque.
 
+### Restrições globais de ações
+
+Uma restrição cujo `target` seja um `filter` não representa uma lista de instâncias selecionadas no momento da aplicação.
+
+Ela representa um critério que deve ser avaliado sobre a carta envolvida na ação.
+
+A engine deve avaliar a restrição no momento em que a ação é proposta e novamente quando a ação é validada definitivamente.
+
+A restrição deve continuar aplicável a cartas que satisfaçam o filtro posteriormente, enquanto sua duração permanecer válida.
+
+Exemplo: uma restrição de `PLAY` com filtro `card_type: CHARACTER` impede que o jogador jogue qualquer Personagem durante sua duração, inclusive cartas que ainda não estavam em sua mão quando o efeito foi criado.
+
 ### 16\. Validação
 
 A validação possui duas etapas obrigatórias.
@@ -1518,6 +1833,34 @@ O schema não consegue verificar todas as referências e relações entre objeto
 * uso correto de `ATTACK_TARGET`;
 
 * validade das operações que manipulam conjuntos olhados ou revelados;
+
+* validade de `search.chooser`;
+
+* validade de `search.reveal`;
+
+* validade de `search.rest_order`;
+
+* validade dos conjuntos examinados, selecionados e não selecionados em `search`;
+
+* compatibilidade entre `search.to`, `search.rest_to` e as zonas envolvidas;
+
+* validade dos bindings produzidos por `search`;
+
+* exclusividade entre `select` e `select_groups` em `place_on_deck`;
+
+* validade individual dos seletores em `select_groups`;
+
+* ausência de seleção duplicada entre grupos;
+
+* validade da ordenação conjunta em `place_on_deck`;
+
+* compatibilidade entre `order` e a quantidade de cartas movimentadas;
+
+* validade de `filter` como alvo de `forbid`;
+
+* validade de `filter` como alvo de modificadores `restriction`;
+
+* avaliação dinâmica das restrições sobre ações futuras;
 
 * ausência de operações não reconhecidas.
 
@@ -1673,6 +2016,22 @@ Modificadores ativos devem registrar:
 
 * timing, quando aplicável.
 
+Restrições globais baseadas em filtros também devem manter:
+
+* fonte;
+
+* filtro;
+
+* ação restringida;
+
+* jogador afetado;
+
+* duração;
+
+* origem da restrição, quando aplicável.
+
+A engine deve preservar essas restrições até sua expiração, avaliando os filtros dinamicamente quando novas ações forem propostas.
+
 ### API conceitual
 
 * `createGame(decks, seed)`: cria uma partida.
@@ -1695,7 +2054,7 @@ Exemplo de habilidade de Líder que revela a carta do topo e verifica seu trait:
 
 ```json
 {
-  "dsl_version": "1.2",
+  "dsl_version": "1.3",
   "rules_version": "1.2.1",
   "id": "OP17-039",
   "name": "Rocks D. Xebec",
@@ -1779,7 +2138,7 @@ Exemplo de restrição de alvo de ataque enquanto a carta está descansada:
 
 ```json
 {
-  "dsl_version": "1.2",
+  "dsl_version": "1.3",
   "rules_version": "1.2.1",
   "id": "OP17-044",
   "name": "Captain John",
@@ -1820,7 +2179,7 @@ Exemplo de escolha feita pelo oponente:
 
 ```json
 {
-  "dsl_version": "1.2",
+  "dsl_version": "1.3",
   "rules_version": "1.2.1",
   "id": "OP17-049",
   "name": "Charlotte Linlin",
@@ -1875,7 +2234,7 @@ A condição exige que exista pelo menos um Personagem próprio na área de Pers
 
 ```json
 {
-  "dsl_version": "1.2",
+  "dsl_version": "1.3",
   "rules_version": "1.2.1",
   "id": "OP17-118",
   "name": "Rocks D. Xebec",
@@ -1940,7 +2299,7 @@ Exemplo de substituição de K.O. com custo de descarte:
 
 ```json
 {
-  "dsl_version": "1.2",
+  "dsl_version": "1.3",
   "rules_version": "1.2.1",
   "id": "OP17-045",
   "name": "Kyo",
@@ -1997,7 +2356,7 @@ Exemplo de olhar e reorganizar cartas do topo:
 
 ```json
 {
-  "dsl_version": "1.2",
+  "dsl_version": "1.3",
   "rules_version": "1.2.1",
   "id": "OP17-050",
   "name": "Streusen",
@@ -2171,6 +2530,35 @@ Os cenários devem ser executados pela engine após a implementação. A aprova�
 | 39  | Existe Personagem próprio com Counter efetivo concedido, mas sem Counter impresso | A condição considera o Counter impresso, conforme o texto da carta.                                         |
 | 40  | Personagem sem Counter impresso está somente na Vida ou Lixeira                   | A carta não participa da verificação.                                                                       |
 
+### 21.4 Buggy e seleção de cartas
+
+Os seguintes cenários adicionais verificam os recursos introduzidos na versão 1.3.
+
+| #   | Situação                                                                          | Resultado esperado                                                                    |
+| --- | --------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------- |
+| 41  | Mr.3 examina quatro cartas e encontra cartas elegíveis                            | A seleção respeita o filtro e o limite de uma carta.                                  |
+| 42  | Mr.3 não encontra nenhuma carta elegível                                          | Nenhuma carta é adicionada à mão; todas as examinadas seguem para o destino definido. |
+| 43  | Mr.3 seleciona uma carta elegível                                                 | A carta selecionada é revelada quando reveal é TAKEN.                                 |
+| 44  | Mr.3 não seleciona uma carta                                                      | Nenhuma carta é revelada por TAKEN.                                                   |
+| 45  | Mr.3 utiliza reveal: ALL                                                          | Todas as cartas examinadas são reveladas.                                             |
+| 46  | Mr.3 coloca cartas restantes no fundo com rest_order: CHOOSER                     | O jogador responsável determina a ordem final das cartas não selecionadas.            |
+| 47  | Mr.3 coloca cartas restantes no fundo com rest_order: RULES                       | A engine aplica a ordem determinada pelas regras, sem oferecer escolha não prevista.  |
+| 48  | Uma restrição de jogo impede jogar Personagens                                    | O jogador não pode jogar Personagens durante a duração da restrição.                  |
+| 49  | Uma carta de Personagem entra na mão depois da criação da restrição               | A restrição também se aplica à nova carta.                                            |
+| 50  | O jogador tenta jogar um Evento durante uma restrição exclusiva a Personagens     | O Evento continua podendo ser jogado, respeitadas as demais regras.                   |
+| 51  | Mr.4 & Miss.MerryChristmas seleciona um Personagem em cada grupo                  | Cada seleção respeita seu próprio filtro e limite.                                    |
+| 52  | Uma mesma carta satisfaz os filtros dos dois grupos                               | A mesma instância não pode ser selecionada duas vezes.                                |
+| 53  | O primeiro grupo seleciona uma carta que também satisfaz o segundo grupo          | A carta fica indisponível para uma segunda seleção.                                   |
+| 54  | As cartas dos dois grupos são movimentadas ao fundo do deck                       | Todas são movimentadas como um único conjunto.                                        |
+| 55  | A operação utiliza order: CHOOSER                                                 | O jogador determina a ordem conjunta de todas as cartas selecionadas.                 |
+| 56  | Uma resposta de ordenação omite uma das cartas selecionadas                       | A resposta é rejeitada.                                                               |
+| 57  | Uma resposta de ordenação inclui uma carta que não pertence ao conjunto           | A resposta é rejeitada.                                                               |
+| 58  | Uma resposta de ordenação repete uma instância                                    | A resposta é rejeitada.                                                               |
+| 59  | Uma operação de place_on_deck utiliza select e select_groups simultaneamente      | O JSON é rejeitado pelo schema.                                                       |
+| 60  | Uma operação de place_on_deck não possui nenhum dos dois campos de seleção        | O JSON é rejeitado pelo schema.                                                       |
+| 61  | Uma restrição global é aplicada antes de uma carta correspondente entrar no campo | A restrição continua válida quando a carta entra.                                     |
+| 62  | A duração da restrição global termina                                             | A restrição deixa de impedir a ação.                                                  |
+
 ### 22\. Prompt de tradução
 
 O prompt utilizado para converter cartas em JSON deve impor as seguintes regras:
@@ -2195,6 +2583,18 @@ O prompt utilizado para converter cartas em JSON deve impor as seguintes regras:
 
 * Distinguir Counter impresso de Counter efetivo.
 
+* Utilizar `search.chooser` para declarar quem escolhe as cartas encontradas.
+
+* Utilizar `search.reveal` para declarar quais cartas examinadas são reveladas.
+
+* Utilizar `search.rest_order` para declarar quem determina a ordem das cartas não selecionadas.
+
+* Utilizar `select_groups` quando o texto exigir seleções independentes com critérios diferentes e movimentação conjunta.
+
+* Utilizar `order: "CHOOSER"` quando o texto permitir ao jogador escolher a ordem final das cartas movimentadas.
+
+* Utilizar `filter` como alvo de restrições quando a restrição se aplicar a cartas que satisfaçam critérios, inclusive cartas que entrem posteriormente.
+
 * Não criar operações, keywords ou timings.
 
 * Não presumir comportamento que não esteja no texto ou nas regras oficiais.
@@ -2205,7 +2605,7 @@ O prompt utilizado para converter cartas em JSON deve impor as seguintes regras:
 
 * Conferir todas as referências e bindings.
 
-* Usar `dsl_version: "1.2"`.
+* Usar `dsl_version: "1.3"`.
 
 * Preservar o texto original em `source_text` quando disponível.
 
@@ -2252,12 +2652,12 @@ O schema abaixo é parte normativa desta especificação. Um JSON de carta só �
 ```json
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://fl-op-cl.example/schemas/one-piece-card-1.2.schema.json",
-  "title": "One Piece TCG Card DSL 1.2",
+  "$id": "https://fl-op-cl.example/schemas/one-piece-card-1.3.schema.json",
+  "title": "One Piece TCG Card DSL 1.3",
   "type": "object",
   "properties": {
     "dsl_version": {
-      "const": "1.2"
+      "const": "1.3"
     },
     "rules_version": {
       "type": "string",
@@ -3286,11 +3686,27 @@ O schema abaixo é parte normativa desta especificação. Um JSON de carta só �
           "type": "object",
           "properties": {
             "op": {"const": "place_on_deck"},
-            "select": {"$ref": "#/$defs/selector"},
-            "position": {"enum": ["TOP", "BOTTOM"]}
-          },
-          "required": ["op", "select", "position"],
-          "additionalProperties": false
+            "properties": {
+              "select": {"$ref": "#/$defs/selector"},
+              "select_groups": {
+                "type": "array",
+                "items": {"$ref": "#/$defs/selector"},
+                "minItems": 1
+              },
+              "position": {"enum": ["TOP", "BOTTOM"]},
+              "order": {"enum": ["RULES", "CHOOSER"]}
+            },
+            "required": ["op", "position"],
+            "allOf": [
+              {
+                "oneOf": [
+                  {"required": ["select"]},
+                  {"required": ["select_groups"]}
+                ]
+              }
+            ],
+            "additionalProperties": false
+          }
         },
         {
           "type": "object",
@@ -3365,7 +3781,10 @@ O schema abaixo é parte normativa desta especificação. Um JSON de carta só �
             "filter": {"$ref": "#/$defs/filter"},
             "take": {"$ref": "#/$defs/count_spec"},
             "to": {"$ref": "#/$defs/zone"},
-            "rest_to": {"enum": ["DECK_BOTTOM", "DECK_TOP", "TRASH"]}
+            "rest_to": {"enum": ["DECK_BOTTOM", "DECK_TOP", "TRASH"]},
+            "chooser": {"$ref": "#/$defs/player"},
+            "reveal": {"enum": ["NONE", "TAKEN", "ALL"]},
+            "rest_order": {"enum": ["RULES", "CHOOSER"]}
           },
           "required": ["op", "player", "zone", "count", "take", "to", "rest_to"],
           "additionalProperties": false
@@ -3501,7 +3920,12 @@ O schema abaixo é parte normativa desta especificação. Um JSON de carta só �
             "op": {"const": "forbid"},
             "action": {"$ref": "#/$defs/action"},
             "player": {"$ref": "#/$defs/player"},
-            "target": {"$ref": "#/$defs/selector"},
+            "target": {
+              "anyOf": [
+                {"$ref": "#/$defs/selector"},
+                {"$ref": "#/$defs/filter"}
+              ]
+            },
             "duration": {"$ref": "#/$defs/duration"}
           },
           "required": ["op", "action", "player", "target", "duration"],
@@ -3576,7 +4000,7 @@ O schema abaixo é parte normativa desta especificação. Um JSON de carta só �
         "BECOME_RESTED",
         "ACTIVATE",
         "BE_REMOVED",
-        "BE_KOED
+        "BE_KOED"
       ]
     },
     "modifier": {
@@ -3648,7 +4072,8 @@ O schema abaixo é parte normativa desta especificação. Um JSON de carta só �
             "target": {
               "anyOf": [
                 {"const": "$self"},
-                {"$ref": "#/$defs/selector"}
+                {"$ref": "#/$defs/selector"},
+                {"$ref": "#/$defs/filter"}
               ]
             },
             "action": {"$ref": "#/$defs/action"},
