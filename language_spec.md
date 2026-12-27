@@ -1,9 +1,5 @@
 # DSL One Piece TCG 1.4
 
-Histórico: a versão 1.4 adiciona o custo `reveal`, o filtro `name_contains` e a declaração de origem e estado em `give_don`.
-
-Status: especificação normativa para representação de cartas e implementação da engine.
-
 ## 0. Objetivo e pipeline
 
 A DSL é o contrato entre o texto de uma carta e a engine. Ela representa, em JSON, os dados impressos, as habilidades, os custos, as condições, os alvos e os efeitos de cada carta.
