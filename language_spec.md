@@ -1,4 +1,6 @@
-# DSL One Piece TCG 1.3
+# DSL One Piece TCG 1.4
+
+Histórico: a versão 1.4 adiciona o custo `reveal`, o filtro `name_contains` e a declaração de origem e estado em `give_don`.
 
 Status: especificação normativa para representação de cartas e implementação da engine.
 
@@ -50,7 +52,7 @@ Cada carta é um objeto JSON com os seguintes campos:
 
 | Campo | Tipo | Obrigatório | Significado |
 |---|---|---:|---|
-| `dsl_version` | string | Sim | Deve ser `"1.3"`. |
+| `dsl_version` | string | Sim | Deve ser `"1.4"`. |
 | `rules_version` | string | Sim | Versão das regras usadas na tradução. |
 | `id` | string | Sim | Identificador oficial da carta. |
 | `name` | string | Sim | Nome impresso. |
@@ -207,12 +209,15 @@ Todo custo deve ser pagável integralmente antes de a ativação ser oferecida. 
 | `trash` | `select` | Envia as cartas selecionadas à Lixeira como custo. |
 | `return_to_hand` | `select` | Devolve cartas selecionadas à mão como custo. |
 | `rest` | `select` | Descansa as cartas selecionadas como custo. |
+| `reveal` | `select` | Revela as cartas selecionadas como custo, sem movê-las nem alterar seu estado. |
 | `trash_life` | `count` | Envia Vida própria à Lixeira como custo. |
 | `life_to_hand` | `count` | Adiciona Vida própria à mão como custo. |
 | `place_on_deck` | `select`, `position` | Coloca cartas selecionadas no topo ou fundo do deck como custo. |
 | `one_of` | `options` | Paga exatamente uma das alternativas disponíveis. |
 
 `one_of` oferece somente alternativas integralmente pagáveis. O jogador escolhe uma alternativa e paga seus custos. As demais não são pagas.
+
+`reveal` como custo exige que as cartas selecionadas existam na zona indicada e satisfaçam o filtro no momento do pagamento. Não move as cartas, não as descansa e não altera nenhuma propriedade. A engine apenas valida a seleção e registra a revelação. Um custo `reveal` não é uma operação `reveal`: aquele paga para ativar a habilidade; esta revela cartas durante a resolução.
 
 Uma lista `cost` é executada na ordem declarada. Se um custo posterior se tornar impossível durante a resolução por uma alteração de estado válida, a engine aplica as regras de pagamento e interrupção previstas no Comprehensive Rules. Não deve desfazer custos já pagos.
 
@@ -477,6 +482,8 @@ Filtros aceitos:
 
 * `name`
 
+* `name_contains`
+
 * `traits`
 
 * `colors`
@@ -526,7 +533,7 @@ Filtros numéricos usam:
 }
 ```
 
-`traits` exige correspondência de trait. `trait_contains` verifica se o texto do trait contém a expressão informada. `colors` aceita uma ou mais cores e verifica se a carta possui pelo menos uma delas.
+`traits` exige correspondência de trait. `trait_contains` verifica se o texto do trait contém a expressão informada. `name` exige que o nome impresso seja igual à expressão informada. `name_contains` verifica se o nome impresso contém a expressão informada. `colors` aceita uma ou mais cores e verifica se a carta possui pelo menos uma delas.
 
 ### Counter impresso
 
@@ -1270,7 +1277,23 @@ Define uma flag de estado associada a uma carta ou jogador.
 
 ### give_don
 
-Anexa DON!! à carta selecionada.
+Anexa DON!! ao destinatário selecionado. `select` define o destinatário (Líder ou Personagem). `count` define a quantidade de DON!!. `from` declara de onde os DON!! são retirados: `zone` (`DON_COST` ou `DON_DECK`) e `state` (`ACTIVE`, `RESTED` ou `ANY`). Quando `from` é omitido, o padrão é `{"zone": "DON_COST", "state": "ANY"}`.
+
+Exemplo: dar até 1 DON!! descansado da área de custo ao Líder ou a 1 Personagem:
+
+```json
+{
+  "op": "give_don",
+  "select": {
+    "zone": ["LEADER", "FIELD"],
+    "owner": "SELF",
+    "filter": {"any": [{"card_type": "LEADER"}, {"card_type": "CHARACTER"}]},
+    "count": {"up_to": 1}
+  },
+  "count": 1,
+  "from": {"zone": "DON_COST", "state": "RESTED"}
+}
+```
 
 ### add_don
 
@@ -2072,7 +2095,7 @@ Exemplo de habilidade de Líder que revela a carta do topo e verifica seu trait:
 
 ```json
 {
-  "dsl_version": "1.3",
+  "dsl_version": "1.4",
   "rules_version": "1.2.1",
   "id": "OP17-039",
   "name": "Rocks D. Xebec",
@@ -2156,7 +2179,7 @@ Exemplo de restrição de alvo de ataque enquanto a carta está descansada:
 
 ```json
 {
-  "dsl_version": "1.3",
+  "dsl_version": "1.4",
   "rules_version": "1.2.1",
   "id": "OP17-044",
   "name": "Captain John",
@@ -2197,7 +2220,7 @@ Exemplo de escolha feita pelo oponente:
 
 ```json
 {
-  "dsl_version": "1.3",
+  "dsl_version": "1.4",
   "rules_version": "1.2.1",
   "id": "OP17-049",
   "name": "Charlotte Linlin",
@@ -2252,7 +2275,7 @@ A condição exige que exista pelo menos um Personagem próprio na área de Pers
 
 ```json
 {
-  "dsl_version": "1.3",
+  "dsl_version": "1.4",
   "rules_version": "1.2.1",
   "id": "OP17-118",
   "name": "Rocks D. Xebec",
@@ -2317,7 +2340,7 @@ Exemplo de substituição de K.O. com custo de descarte:
 
 ```json
 {
-  "dsl_version": "1.3",
+  "dsl_version": "1.4",
   "rules_version": "1.2.1",
   "id": "OP17-045",
   "name": "Kyo",
@@ -2374,7 +2397,7 @@ Exemplo de olhar e reorganizar cartas do topo:
 
 ```json
 {
-  "dsl_version": "1.3",
+  "dsl_version": "1.4",
   "rules_version": "1.2.1",
   "id": "OP17-050",
   "name": "Streusen",
@@ -2419,7 +2442,7 @@ Exemplo de condição por quantidade de Personagens e seleção de um Personagem
 
 ```json
 {
-  "dsl_version": "1.3",
+  "dsl_version": "1.4",
   "rules_version": "1.2.1",
   "id": "EB02-022",
   "name": "Usopp",
@@ -2702,7 +2725,7 @@ O prompt utilizado para converter cartas em JSON deve impor as seguintes regras:
 
 * Conferir todas as referências e bindings.
 
-* Usar `dsl_version: "1.3"`.
+* Usar `dsl_version: "1.4"`.
 
 * Preservar o texto original em `source_text` quando disponível.
 
@@ -2749,12 +2772,12 @@ O schema abaixo é parte normativa desta especificação. Um JSON de carta só �
 ```json
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://fl-op-cl.example/schemas/one-piece-card-1.3.schema.json",
-  "title": "One Piece TCG Card DSL 1.3",
+  "$id": "https://fl-op-cl.example/schemas/one-piece-card-1.4.schema.json",
+  "title": "One Piece TCG Card DSL 1.4",
   "type": "object",
   "properties": {
     "dsl_version": {
-      "const": "1.3"
+      "const": "1.4"
     },
     "rules_version": {
       "type": "string",
@@ -2912,6 +2935,15 @@ O schema abaixo é parte normativa desta especificação. Um JSON de carta só �
         "DON_COST",
         "BOARD"
       ]
+    },
+    "don_source": {
+      "type": "object",
+      "properties": {
+        "zone": {"enum": ["DON_COST", "DON_DECK"]},
+        "state": {"enum": ["ACTIVE", "RESTED", "ANY"]}
+      },
+      "required": ["zone", "state"],
+      "additionalProperties": false
     },
     "source_zone": {
       "enum": [
@@ -3203,6 +3235,14 @@ O schema abaixo é parte normativa desta especificação. Um JSON de carta só �
             }
           },
           "required": ["trait_contains"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "name_contains": {"type": "string", "minLength": 1}
+          },
+          "required": ["name_contains"],
           "additionalProperties": false
         },
         {
@@ -3646,6 +3686,15 @@ O schema abaixo é parte normativa desta especificação. Um JSON de carta só �
           },
           "required": ["op", "options"],
           "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "op": {"const": "reveal"},
+            "select": {"$ref": "#/$defs/selector"}
+          },
+          "required": ["op", "select"],
+          "additionalProperties": false
         }
       ]
     },
@@ -3948,6 +3997,7 @@ O schema abaixo é parte normativa desta especificação. Um JSON de carta só �
           "type": "object",
           "properties": {
             "op": {"const": "give_don"},
+            "from": {"$ref": "#/$defs/don_source"},
             "select": {"$ref": "#/$defs/selector"},
             "count": {"type": "integer", "minimum": 1}
           },
