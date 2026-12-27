@@ -513,6 +513,8 @@ Filtros aceitos:
 
 * `counter`
 
+* `no_base_effect`
+
 Filtros numéricos usam:
 
 ```json
@@ -540,6 +542,22 @@ Filtros numéricos usam:
 O filtro consulta o Counter impresso. Uma carta sem Counter impresso não satisfaz `gt 0`, mesmo que receba um modificador de Counter efetivo.
 
 Para consultar o Counter após modificadores, utiliza-se `effective_counter`.
+
+### Efeito base
+
+O filtro `no_base_effect: true` identifica cartas cujo texto de efeito impresso originalmente não contém um efeito base, conforme o Comprehensive Rules, seção 2-8-5.
+
+A condição é determinada pela definição original da carta, usando suas `abilities` e `keywords` impressas. A engine avalia esse critério a partir dos dados estruturados da carta; não deve interpretar `source_text` durante a partida.
+
+Regras de interpretação:
+
+* Uma carta sem `abilities` e sem `keywords` impressas satisfaz `no_base_effect: true`.
+* Uma habilidade impressa `[Trigger]` é texto de carta e, portanto, impede que a carta satisfaça o filtro.
+* Um valor de Counter impresso, isoladamente, não é texto de efeito e não impede que a carta satisfaça o filtro.
+* Efeitos concedidos à carta durante a partida não alteram a existência ou ausência de efeito base.
+* A negação dos efeitos de uma carta que possui texto de efeito impresso não faz com que ela passe a satisfazer o filtro.
+
+`no_base_effect` é um critério declarativo de seleção. A DSL descreve a condição; cabe à engine avaliá-la sobre a definição original da carta.
 
 ### Seleção composta
 
@@ -2395,6 +2413,72 @@ Exemplo de olhar e reorganizar cartas do topo:
 }
 ```
 
+### 19.7 Usopp — EB02-022
+
+Exemplo de condição por quantidade de Personagens e seleção de um Personagem sem efeito base na mão:
+
+```json
+{
+  "dsl_version": "1.3",
+  "rules_version": "1.2.1",
+  "id": "EB02-022",
+  "name": "Usopp",
+  "status": "implemented",
+  "card_type": "CHARACTER",
+  "colors": ["BLUE"],
+  "attributes": ["RANGED"],
+  "cost": 4,
+  "power": 5000,
+  "counter": 1000,
+  "traits": ["East Blue", "Straw Hat Crew"],
+  "abilities": [
+    {
+      "id": "a1",
+      "kind": "triggered",
+      "timing": "ON_PLAY",
+      "condition": {
+        "cmp": {
+          "left": {
+            "count": {
+              "zone": "FIELD",
+              "owner": "SELF",
+              "filter": {
+                "all": [
+                  {"card_type": "CHARACTER"},
+                  {"power": {"cmp": "ge", "value": 5000}}
+                ]
+              },
+              "count": {"all": true}
+            }
+          },
+          "operator": "le",
+          "right": 2
+        }
+      },
+      "effect": {
+        "op": "play_card",
+        "select": {
+          "zone": "HAND",
+          "owner": "SELF",
+          "filter": {
+            "all": [
+              {"card_type": "CHARACTER"},
+              {"power": {"cmp": "le", "value": 6000}},
+              {"no_base_effect": true}
+            ]
+          },
+          "count": {"up_to": 1},
+          "chooser": "SELF"
+        },
+        "pay_cost": false
+      }
+    }
+  ]
+}
+```
+
+O Personagem EB02-022 recém-jogado participa da contagem da condição `[On Play]`. A seleção da mão aceita até 1 Personagem com poder efetivo de até 6000 e sem efeito base. O jogo da carta selecionada não paga seu custo normal.
+
 ### 20\. Decks de validação
 
 Os decks abaixo são conjuntos de regressão da DSL. A lista identifica as cartas que precisam ser representáveis. Ela não substitui a conferência de legalidade do formato ou de erratas.
@@ -2559,6 +2643,17 @@ Os seguintes cenários adicionais verificam os recursos introduzidos na versão 
 | 61  | Uma restrição global é aplicada antes de uma carta correspondente entrar no campo | A restrição continua válida quando a carta entra.                                     |
 | 62  | A duração da restrição global termina                                             | A restrição deixa de impedir a ação.                                                  |
 
+### 21.5 Efeito base — EB02-022 Usopp
+
+| #  | Situação                                                                                          | Resultado esperado                                                                 |
+| -- | ------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------- |
+| 63 | Personagem sem `abilities` e `keywords` impressas, mas com Counter +1000                         | Satisfaz `no_base_effect: true`.                                                    |
+| 64 | Personagem cujo único texto de efeito impresso é `[Trigger]`                                      | Não satisfaz `no_base_effect: true`.                                                |
+| 65 | Personagem com texto de efeito impresso recebe uma negação de efeitos                              | Não passa a satisfazer `no_base_effect: true`.                                      |
+| 66 | Personagem sem efeito base recebe um efeito concedido durante a partida                            | Continua satisfazendo `no_base_effect: true`.                                      |
+| 67 | Usopp resolve seu `[On Play]` com poder 5000                                                       | O próprio Usopp é incluído na contagem de Personagens com poder 5000 ou mais.       |
+| 68 | Usopp encontra na mão um Personagem com poder até 6000 e sem efeito base                           | Pode jogar até 1 Personagem sem pagar seu custo normal.                             |
+
 ### 22\. Prompt de tradução
 
 O prompt utilizado para converter cartas em JSON deve impor as seguintes regras:
@@ -2582,6 +2677,8 @@ O prompt utilizado para converter cartas em JSON deve impor as seguintes regras:
 * Distinguir cartas reveladas de cartas movimentadas.
 
 * Distinguir Counter impresso de Counter efetivo.
+
+* Utilizar `no_base_effect: true` em filtros que exijam cartas sem efeito base, considerando o texto de efeito impresso originalmente e não efeitos concedidos ou negados durante a partida.
 
 * Utilizar `search.chooser` para declarar quem escolhe as cartas encontradas.
 
@@ -3257,6 +3354,14 @@ O schema abaixo é parte normativa desta especificação. Um JSON de carta só �
             "counter": {"$ref": "#/$defs/numeric_filter"}
           },
           "required": ["counter"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "no_base_effect": {"const": true}
+          },
+          "required": ["no_base_effect"],
           "additionalProperties": false
         }
       ]
