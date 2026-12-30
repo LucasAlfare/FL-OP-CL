@@ -1,4 +1,4 @@
-# DSL One Piece TCG 1.5
+# DSL One Piece TCG 1.6
 
 ## 0. Objetivo e pipeline
 
@@ -29,44 +29,45 @@ Se um texto não puder ser representado, a carta deve ser marcada como `unimplem
 
 ## 1. Responsabilidades
 
-| Assunto | DSL | Engine |
-|---|---|---|
-| Dados impressos, cores, atributos e traits | Declara | Lê |
-| Keywords impressas ou concedidas | Declara | Implementa a regra |
-| Habilidades, condições, custos e efeitos | Declara | Executa |
-| Seleção de cartas e escolhas | Declara critérios e responsável | Cria e valida decisões |
-| Timings e gatilhos | Declara | Controla a janela de ativação |
-| Regras de turno, batalha e dano | — | Implementa |
-| Ordem de resolução e substituições | Declara o que dispara ou substitui | Aplica a ordem normativa |
-| Estado, RNG e informação oculta | — | Implementa |
-| Restrições de deck | Declara exceções | Valida o deck |
-| Interface, rede e salas | — | Camada externa |
+| Assunto                                    | DSL                                                                          | Engine                                                   |
+|--------------------------------------------|------------------------------------------------------------------------------|----------------------------------------------------------|
+| Dados impressos, cores, atributos e traits | Declara                                                                      | Lê                                                       |
+| Keywords impressas ou concedidas           | Declara                                                                      | Implementa a regra                                       |
+| Habilidades, condições, custos e efeitos   | Declara                                                                      | Executa                                                  |
+| Ativação de habilidade de outra carta      | Declara a instância por binding e identifica a habilidade por seus atributos | Resolve a referência e executa a habilidade identificada |
+| Seleção de cartas e escolhas               | Declara critérios e responsável                                              | Cria e valida decisões                                   |
+| Timings e gatilhos                         | Declara                                                                      | Controla a janela de ativação                            |
+| Regras de turno, batalha e dano            | —                                                                            | Implementa                                               |
+| Ordem de resolução e substituições         | Declara o que dispara ou substitui                                           | Aplica a ordem normativa                                 |
+| Estado, RNG e informação oculta            | —                                                                            | Implementa                                               |
+| Restrições de deck                         | Declara exceções                                                             | Valida o deck                                            |
+| Interface, rede e salas                    | —                                                                            | Camada externa                                           |
 
 ## 2. Envelope da carta
 
 Cada carta é um objeto JSON com os seguintes campos:
 
-| Campo | Tipo | Obrigatório | Significado |
-|---|---|---:|---|
-| `dsl_version` | string | Sim | Deve ser `"1.5"`. |
-| `rules_version` | string | Sim | Versão das regras usadas na tradução. |
-| `id` | string | Sim | Identificador oficial da carta. |
-| `name` | string | Sim | Nome impresso. |
-| `status` | enum | Sim | `implemented` ou `unimplemented`. |
-| `card_type` | enum | Sim | `LEADER`, `CHARACTER`, `EVENT`, `STAGE` ou `DON`. |
-| `colors` | array | Sim | Cores impressas; pode ser vazio para cartas sem cor. |
-| `attributes` | array | Não | `SLASH`, `STRIKE`, `RANGED`, `WISDOM`, `SPECIAL` ou `UNKNOWN`. |
-| `cost` | integer ou null | Não | Custo impresso. |
-| `power` | integer ou null | Não | Poder impresso. |
-| `counter` | integer ou null | Não | Counter impresso; `null` significa que a carta não possui Counter impresso. |
-| `life` | integer | Líder | Vida impressa do Líder. |
-| `traits` | array | Não | Tipos impressos, como `Rocks Pirates`. |
-| `keywords` | array | Não | Keywords impressas. |
-| `abilities` | array | Sim | Habilidades da carta. |
-| `errata` | array | Não | Erratas aplicáveis. |
-| `source_text` | string | Não | Texto original para auditoria. |
-| `also_names` | array | Não | Outros nomes explicitamente reconhecidos pelo texto da carta. |
-| `unsupported_reason` | string | Condicional | Obrigatório quando `status` é `unimplemented`. |
+| Campo                | Tipo            | Obrigatório | Significado                                                                 |
+|----------------------|-----------------|------------:|-----------------------------------------------------------------------------|
+| `dsl_version`        | string          |         Sim | Deve ser `"1.6"`.                                                           |
+| `rules_version`      | string          |         Sim | Versão das regras usadas na tradução.                                       |
+| `id`                 | string          |         Sim | Identificador oficial da carta.                                             |
+| `name`               | string          |         Sim | Nome impresso.                                                              |
+| `status`             | enum            |         Sim | `implemented` ou `unimplemented`.                                           |
+| `card_type`          | enum            |         Sim | `LEADER`, `CHARACTER`, `EVENT`, `STAGE` ou `DON`.                           |
+| `colors`             | array           |         Sim | Cores impressas; pode ser vazio para cartas sem cor.                        |
+| `attributes`         | array           |         Não | `SLASH`, `STRIKE`, `RANGED`, `WISDOM`, `SPECIAL` ou `UNKNOWN`.              |
+| `cost`               | integer ou null |         Não | Custo impresso.                                                             |
+| `power`              | integer ou null |         Não | Poder impresso.                                                             |
+| `counter`            | integer ou null |         Não | Counter impresso; `null` significa que a carta não possui Counter impresso. |
+| `life`               | integer         |       Líder | Vida impressa do Líder.                                                     |
+| `traits`             | array           |         Não | Tipos impressos, como `Rocks Pirates`.                                      |
+| `keywords`           | array           |         Não | Keywords impressas.                                                         |
+| `abilities`          | array           |         Sim | Habilidades da carta.                                                       |
+| `errata`             | array           |         Não | Erratas aplicáveis.                                                         |
+| `source_text`        | string          |         Não | Texto original para auditoria.                                              |
+| `also_names`         | array           |         Não | Outros nomes explicitamente reconhecidos pelo texto da carta.               |
+| `unsupported_reason` | string          | Condicional | Obrigatório quando `status` é `unimplemented`.                              |
 
 `life` deve existir somente em Líderes e deve ser um inteiro não negativo. `cost`, `power` e `counter` podem ser `null` quando não houver valor impresso. Para verificações numéricas, `counter: null` equivale a zero, mas continua diferente de um Counter impresso.
 
@@ -81,13 +82,13 @@ Cada carta é um objeto JSON com os seguintes campos:
 
 Uma habilidade é um objeto com um dos seguintes valores em `kind`:
 
-| `kind` | Campos obrigatórios | Função |
-|---|---|---|
-| `triggered` | `timing`, `effect` | Habilidade que dispara em um evento ou timing. |
-| `activated` | `timing`, `effect` | Habilidade que o jogador pode ativar na janela indicada. |
-| `static` | `modifiers` | Efeito contínuo enquanto a fonte estiver em uma zona válida. |
-| `replacement` | `replaces`, `with` | Substitui um evento que ocorreria. |
-| `deck_rule` | `rule` | Declara uma exceção ou restrição de montagem do deck. |
+| `kind`        | Campos obrigatórios | Função                                                       |
+|---------------|---------------------|--------------------------------------------------------------|
+| `triggered`   | `timing`, `effect`  | Habilidade que dispara em um evento ou timing.               |
+| `activated`   | `timing`, `effect`  | Habilidade que o jogador pode ativar na janela indicada.     |
+| `static`      | `modifiers`         | Efeito contínuo enquanto a fonte estiver em uma zona válida. |
+| `replacement` | `replaces`, `with`  | Substitui um evento que ocorreria.                           |
+| `deck_rule`   | `rule`              | Declara uma exceção ou restrição de montagem do deck.        |
 
 Campos adicionais permitidos conforme o tipo:
 
@@ -189,7 +190,7 @@ Semântica:
 - `END_OF_OPPONENT_TURN`: fim do turno do oponente.
 - `MAIN`: janela de ativação manual da Main Phase.
 - `COUNTER`: janela de ativação de efeitos de Counter.
-- `TRIGGER`: efeito impresso como Trigger revelado durante dano na Vida.
+- `TRIGGER`: identifica uma habilidade impressa como Trigger. Normalmente é ativada quando revelada durante dano na Vida, mas também pode ser ativada por uma instrução `activate_ability` que referencie explicitamente essa habilidade em outra carta. Ou seja, apesar de Trigger ser, por padrão, algo atiivado quando a carta com esse efeito é comprada da vida, esse efeito pode ser manipulado para ser ativado por alguma outra carta.
 - `ON_EVENT`: gatilho definido por um objeto `event`.
 
 As janelas específicas do Líder existem para não disparar um efeito de batalha do Líder quando outro Personagem ataca ou é atacado.
@@ -198,20 +199,20 @@ As janelas específicas do Líder existem para não disparar um efeito de batalh
 
 Todo custo deve ser pagável integralmente antes de a ativação ser oferecida. Custos são diferentes de operações: o custo é pago antes do efeito e não é desfeito se o efeito posterior não produzir resultado.
 
-| `op` | Parâmetros | Semântica |
-|---|---|---|
-| `rest_self` | — | Descansa a própria fonte da habilidade. Só é pagável se estiver ativa. |
-| `trash_self` | — | Envia a própria fonte à Lixeira como custo. |
-| `pay_don` | `count` | Descansa DON!! ativos da área de custo. |
-| `return_don` | `count`, `to`, `select?` | Devolve DON!! anexados ou na área de custo à zona indicada. |
-| `trash` | `select` | Envia as cartas selecionadas à Lixeira como custo. |
-| `return_to_hand` | `select` | Devolve cartas selecionadas à mão como custo. |
-| `rest` | `select` | Descansa as cartas selecionadas como custo. |
-| `reveal` | `select` | Revela as cartas selecionadas como custo, sem movê-las nem alterar seu estado. |
-| `trash_life` | `count` | Envia Vida própria à Lixeira como custo. |
-| `life_to_hand` | `count` | Adiciona Vida própria à mão como custo. |
-| `place_on_deck` | `select`, `position` | Coloca cartas selecionadas no topo ou fundo do deck como custo. |
-| `one_of` | `options` | Paga exatamente uma das alternativas disponíveis. |
+| `op`             | Parâmetros               | Semântica                                                                      |
+|------------------|--------------------------|--------------------------------------------------------------------------------|
+| `rest_self`      | —                        | Descansa a própria fonte da habilidade. Só é pagável se estiver ativa.         |
+| `trash_self`     | —                        | Envia a própria fonte à Lixeira como custo.                                    |
+| `pay_don`        | `count`                  | Descansa DON!! ativos da área de custo.                                        |
+| `return_don`     | `count`, `to`, `select?` | Devolve DON!! anexados ou na área de custo à zona indicada.                    |
+| `trash`          | `select`                 | Envia as cartas selecionadas à Lixeira como custo.                             |
+| `return_to_hand` | `select`                 | Devolve cartas selecionadas à mão como custo.                                  |
+| `rest`           | `select`                 | Descansa as cartas selecionadas como custo.                                    |
+| `reveal`         | `select`                 | Revela as cartas selecionadas como custo, sem movê-las nem alterar seu estado. |
+| `trash_life`     | `count`                  | Envia Vida própria à Lixeira como custo.                                       |
+| `life_to_hand`   | `count`                  | Adiciona Vida própria à mão como custo.                                        |
+| `place_on_deck`  | `select`, `position`     | Coloca cartas selecionadas no topo ou fundo do deck como custo.                |
+| `one_of`         | `options`                | Paga exatamente uma das alternativas disponíveis.                              |
 
 `one_of` oferece somente alternativas integralmente pagáveis. O jogador escolhe uma alternativa e paga seus custos. As demais não são pagas.
 
@@ -231,18 +232,18 @@ Expressões numéricas podem ser:
 
 ### Formatos
 
-| Forma | Significado |
-|---|---|
-| `{"ref":"$target.cost"}` | Lê uma propriedade da carta vinculada. |
-| `{"count":{...}}` | Conta cartas que satisfazem um seletor. |
-| `{"don_on_field":"SELF"}` | Quantidade de DON!! do jogador na área de custo. |
-| `{"don_attached":"$self"}` | Quantidade de DON!! anexados à carta vinculada. |
-| `{"add":[a,b]}` | Soma. |
-| `{"sub":[a,b]}` | Subtração. |
-| `{"mul":[a,b]}` | Multiplicação. |
-| `{"div":[a,b]}` | Divisão inteira, arredondada para baixo. |
-| `{"min":[a,b]}` | Menor valor. |
-| `{"max":[a,b]}` | Maior valor. |
+| Forma                      | Significado                                      |
+|----------------------------|--------------------------------------------------|
+| `{"ref":"$target.cost"}`   | Lê uma propriedade da carta vinculada.           |
+| `{"count":{...}}`          | Conta cartas que satisfazem um seletor.          |
+| `{"don_on_field":"SELF"}`  | Quantidade de DON!! do jogador na área de custo. |
+| `{"don_attached":"$self"}` | Quantidade de DON!! anexados à carta vinculada.  |
+| `{"add":[a,b]}`            | Soma.                                            |
+| `{"sub":[a,b]}`            | Subtração.                                       |
+| `{"mul":[a,b]}`            | Multiplicação.                                   |
+| `{"div":[a,b]}`            | Divisão inteira, arredondada para baixo.         |
+| `{"min":[a,b]}`            | Menor valor.                                     |
+| `{"max":[a,b]}`            | Maior valor.                                     |
 
 Uma expressão deve resultar em inteiro. Divisão por zero é inválida e não pode produzir um valor implícito.
 
@@ -259,15 +260,19 @@ Uma expressão deve resultar em inteiro. Divisão por zero é inválida e não p
 
 ### Bindings
 
-Bindings são criados por seletores e operações de busca.
+Bindings são criados por seletores e operações que produzem referências a cartas, conjuntos de cartas, quantidades ou jogadores.
 
-- `$self`: instância da carta que contém a habilidade.
+- `$self`: instância da carta que contém a habilidade atualmente em execução.
 - `$target`: carta selecionada.
 - `$targets`: conjunto de cartas selecionadas.
 - `$count`: quantidade vinculada por `bind_count`.
 - `$player`: jogador vinculado quando a operação cria uma escolha de jogador.
 
 Um binding só existe após a operação que o declara ser resolvida. Referências a bindings inexistentes são erros semânticos.
+
+Bindings que representam cartas podem ser utilizados como fonte de habilidades externas em `activate_ability`. Nesse caso, o binding deve identificar no máximo uma instância de carta. Um conjunto vazio é permitido quando a seleção que o produziu admite zero cartas, como `up_to: 1`; nesse caso, a ativação não é executada.
+
+Durante a execução de uma habilidade ativada externamente, `$self` identifica a instância da carta indicada por `source`, e não a carta que contém a operação `activate_ability`. Quando a habilidade externa termina, o contexto da habilidade que a ativou é restaurado.
 
 ## 7. Condições
 
@@ -856,7 +861,9 @@ Oferece um custo opcional e executa o efeito somente se o jogador pagar.
 
 ### activate_ability
 
-Ativa outra habilidade identificada por referência.
+Ativa uma habilidade identificada por referência. Existem duas formas mutuamente exclusivas de utilização.
+
+**Habilidade da própria carta:** utiliza `ref` para identificar uma habilidade existente na mesma carta que contém a operação.
 
 ```json
 {
@@ -865,7 +872,36 @@ Ativa outra habilidade identificada por referência.
 }
 ```
 
-A referência deve apontar para uma habilidade existente na mesma carta. A ativação respeita os custos, timings, condições e limites da habilidade referenciada.
+**Habilidade de outra carta:** utiliza `source` para referenciar um binding que identifica a instância da carta cuja habilidade será ativada. O campo `ability` identifica a habilidade por seus atributos.
+
+```json
+{
+  "op": "activate_ability",
+  "source": "$revealed",
+  "ability": {
+    "kind": "triggered",
+    "timing": "TRIGGER"
+  }
+}
+```
+
+O campo `source` deve conter o nome de um binding previamente declarado, e não um identificador de carta ou uma seleção direta. O binding deve representar no máximo uma instância de carta. Caso não contenha nenhuma instância, como resultado de uma seleção `up_to: 1` que selecionou zero cartas, nenhuma habilidade é ativada.
+
+O objeto `ability` identifica a habilidade da carta referenciada pelos seguintes campos:
+
+- `kind`: tipo da habilidade. São aceitos `triggered` e `activated`.
+- `timing`: timing declarado na habilidade.
+- `id`: identificador local da habilidade, opcional. Pode ser utilizado para desambiguar habilidades que possuam o mesmo `kind` e `timing`.
+
+A combinação dos campos informados deve identificar uma única habilidade na carta referenciada. Se houver mais de uma correspondência, o campo `id` deve ser utilizado para desambiguar. Se nenhuma habilidade corresponder, nenhuma habilidade é ativada.
+
+A forma com `ref` continua restrita a habilidades da própria carta. A forma com `source` e `ability` permite referenciar habilidades de outras instâncias, inclusive cartas selecionadas na mão, na Vida, na Lixeira ou em outras zonas permitidas pelas regras.
+
+A ativação externa não significa jogar a carta referenciada. Não paga o custo normal de jogo da carta, não a trata como uma carta recém-jogada e não dispara seu timing `ON_PLAY`. A engine executa exclusivamente a habilidade identificada, respeitando suas condições, custos próprios, limites e demais regras aplicáveis.
+
+Quando a habilidade referenciada possui `timing: "TRIGGER"`, a operação `activate_ability` autoriza sua execução sem exigir que esteja ocorrendo a janela normal de dano na Vida. O timing continua identificando a natureza da habilidade, enquanto a instrução externa determina sua ativação.
+
+Durante a execução externa, a carta referenciada passa a ser a fonte da habilidade para fins de `$self`. A operação não movimenta automaticamente a carta referenciada. Qualquer movimentação decorrente da execução ou das regras aplicáveis fica a cargo da engine.
 
 ### delayed
 
@@ -1123,7 +1159,7 @@ Procura cartas em uma zona, normalmente o deck.
 Campos:
 
 | Campo      | Tipo       | Obrigatório | Significado                                                |
-| ---------- | ---------- | ----------- | ---------------------------------------------------------- |
+|------------|------------|-------------|------------------------------------------------------------|
 | op         | string     | Sim         | search.                                                    |
 | player     | player     | Sim         | Proprietário da zona examinada.                            |
 | zone       | zone       | Sim         | Zona na qual a busca ocorre.                               |
@@ -1824,6 +1860,18 @@ A substituição só é oferecida quando todos os custos obrigatórios puderem s
 
 * Custos são pagos na ordem declarada.
 
+* `activate_ability` com `ref` ativa uma habilidade pertencente à própria carta que contém a operação.
+
+* `activate_ability` com `source` e `ability` ativa uma habilidade pertencente à instância indicada pelo binding.
+
+* A ativação externa é uma instrução explícita de execução. O timing declarado identifica a habilidade, mas não exige que sua janela natural de ativação esteja ocorrendo naquele momento.
+
+* A ativação externa não representa o jogo da carta referenciada, não paga seu custo normal de jogo e não dispara `ON_PLAY`.
+
+* As condições, os custos próprios, os limites de utilização e as demais regras aplicáveis à habilidade referenciada continuam sendo respeitados.
+
+* Durante a resolução da habilidade externa, `$self` representa a carta referenciada por `source`. Após sua resolução, o contexto da habilidade que originou a ativação é restaurado.
+
 * A resolução segue a ordem do texto representado.
 
 * Operações posteriores não são executadas antes das anteriores.
@@ -1936,6 +1984,20 @@ O schema não consegue verificar todas as referências e relações entre objeto
 
 * referências de habilidades existentes;
 
+* validade de `activate_ability.ref` como referência a uma habilidade existente na própria carta;
+
+* declaração prévia do binding utilizado por `activate_ability.source`;
+
+* compatibilidade entre o binding de `activate_ability.source` e uma referência a uma única instância de carta, admitindo um conjunto vazio quando a seleção de origem permitir zero resultados;
+
+* validade estrutural de `activate_ability.ability`, incluindo `kind` e `timing` obrigatórios e `id` opcional;
+
+* utilização de `triggered` ou `activated` como valores de `activate_ability.ability.kind`;
+
+* correspondência entre `activate_ability.ability` e a habilidade existente na carta referenciada;
+
+* ausência de ambiguidade na identificação da habilidade externa, exigindo `id` quando mais de uma habilidade corresponder à combinação de `kind` e `timing`.
+
 * compatibilidade entre timing e tipo de habilidade;
 
 * compatibilidade entre zona e operação;
@@ -2039,6 +2101,12 @@ Inclui:
 * custo e jogo de cartas;
 
 * efeitos de cartas;
+
+* resolução de habilidades de outras instâncias de cartas referenciadas por bindings através de `activate_ability`;
+
+* identificação da habilidade externa pelos atributos declarados e execução de seu efeito segundo as regras aplicáveis;
+
+* preservação do contexto da habilidade de origem e estabelecimento do contexto da carta referenciada durante a execução externa;
 
 * batalha;
 
@@ -2176,7 +2244,7 @@ Exemplo de habilidade de Líder que revela a carta do topo e verifica seu trait:
 
 ```json
 {
-  "dsl_version": "1.5",
+  "dsl_version": "1.6",
   "rules_version": "1.2.1",
   "id": "OP17-039",
   "name": "Rocks D. Xebec",
@@ -2260,7 +2328,7 @@ Exemplo de restrição de alvo de ataque enquanto a carta está descansada:
 
 ```json
 {
-  "dsl_version": "1.5",
+  "dsl_version": "1.6",
   "rules_version": "1.2.1",
   "id": "OP17-044",
   "name": "Captain John",
@@ -2301,7 +2369,7 @@ Exemplo de escolha feita pelo oponente:
 
 ```json
 {
-  "dsl_version": "1.5",
+  "dsl_version": "1.6",
   "rules_version": "1.2.1",
   "id": "OP17-049",
   "name": "Charlotte Linlin",
@@ -2356,7 +2424,7 @@ A condição exige que exista pelo menos um Personagem próprio na área de Pers
 
 ```json
 {
-  "dsl_version": "1.5",
+  "dsl_version": "1.6",
   "rules_version": "1.2.1",
   "id": "OP17-118",
   "name": "Rocks D. Xebec",
@@ -2421,7 +2489,7 @@ Exemplo de substituição de K.O. com custo de descarte:
 
 ```json
 {
-  "dsl_version": "1.5",
+  "dsl_version": "1.6",
   "rules_version": "1.2.1",
   "id": "OP17-045",
   "name": "Kyo",
@@ -2478,7 +2546,7 @@ Exemplo de olhar e reorganizar cartas do topo:
 
 ```json
 {
-  "dsl_version": "1.5",
+  "dsl_version": "1.6",
   "rules_version": "1.2.1",
   "id": "OP17-050",
   "name": "Streusen",
@@ -2523,7 +2591,7 @@ Exemplo de condição por quantidade de Personagens e seleção de um Personagem
 
 ```json
 {
-  "dsl_version": "1.5",
+  "dsl_version": "1.6",
   "rules_version": "1.2.1",
   "id": "EB02-022",
   "name": "Usopp",
@@ -2583,81 +2651,41 @@ Exemplo de condição por quantidade de Personagens e seleção de um Personagem
 
 O Personagem EB02-022 recém-jogado participa da contagem da condição `[On Play]`. A seleção da mão aceita até 1 Personagem com poder efetivo de até 6000 e sem efeito base. O jogo da carta selecionada não paga seu custo normal.
 
-### 20\. Decks de validação
+### 19.8 Ativação de habilidade de outra carta
 
-Os decks abaixo são conjuntos de regressão da DSL. A lista identifica as cartas que precisam ser representáveis. Ela não substitui a conferência de legalidade do formato ou de erratas.
+Exemplo de ativação de uma habilidade Trigger pertencente a uma carta previamente selecionada e identificada por binding:
 
-### 20.1 Imu
+```json
+{
+  "op": "sequence",
+  "steps": [
+    {
+      "op": "reveal",
+      "select": {
+        "zone": "HAND",
+        "owner": "SELF",
+        "count": {
+          "exactly": 1
+        },
+        "chooser": "SELF",
+        "bind": "$revealed"
+      }
+    },
+    {
+      "op": "activate_ability",
+      "source": "$revealed",
+      "ability": {
+        "kind": "triggered",
+        "timing": "TRIGGER"
+      }
+    }
+  ]
+}
+```
 
-| Quantidade | Carta                                           |
-| ---------- | ----------------------------------------------- |
-| 1          | OP13-079 Imu                                    |
-| 5          | OP18-093 Sleeptids                              |
-| 4          | OP13-082 Five Elders                            |
-| 4          | OP13-096 The Five Elders Are at Your Service!!! |
-| 4          | OP13-098 Never Existed... in the First Place... |
-| 4          | OP18-083 Saint Killingham                       |
-| 4          | OP18-084 Saint Gunko                            |
-| 4          | OP18-088 Saint Sommers                          |
-| 4          | OP18-096 I'll Make the Call                     |
-| 3          | OP13-080 St. Ethanbaron V. Nusjuro              |
-| 3          | OP13-083 St. Jaygarcia Saturn                   |
-| 3          | OP13-084 St. Shepherd Ju Peter                  |
-| 3          | OP13-089 St. Topman Warcury                     |
-| 3          | OP13-091 St. Marcus Mars                        |
-| 1          | OP05-097 Mary Geoise                            |
-| 1          | OP13-099 The Empty Throne                       |
+A operação não joga a carta revelada. Ela identifica e ativa a habilidade Trigger da instância vinculada. O efeito da habilidade é executado conforme sua representação estruturada e as regras aplicáveis.
 
-Total: 1 Líder + 50 cartas.
-
-### 20.2 Teach preto
-
-Lista fornecida para regressão:
-
-| Quantidade | Carta                              |
-| ---------- | ---------------------------------- |
-| 1          | OP09-081 Marshall.D.Teach (Líder)  |
-| 2          | ST27-005 Marshall.D.Teach          |
-| 2          | ST27-003 Kuzan                     |
-| 2          | OP14-085 Miss.Goldenweek(Marianne) |
-| 3          | OP10-084 Sanjuan.Wolf              |
-| 4          | OP09-099 Fullalead                 |
-| 4          | OP09-091 Vasco Shot                |
-| 4          | OP09-089 Stronger                  |
-| 2          | ST27-004 Sanjuan.Wolf              |
-| 4          | OP09-086 Jesus Burgess             |
-| 4          | OP09-083 Van Augur                 |
-| 4          | OP09-090 Doc Q                     |
-| 4          | ST27-001 Avalo Pizarro             |
-| 3          | OP09-088 Shiryu                    |
-| 4          | OP09-095 Laffitte                  |
-| 4          | ST27-002 Catarina Devon            |
-
-Total: 1 Líder + 50 cartas.
-
-### 20.3 Rocks D. Xebec
-
-Lista de referência para regressão:
-
-| Quantidade | Carta                                                           |
-| ---------- | --------------------------------------------------------------- |
-| 1          | OP17-039 Rocks D. Xebec (Líder)                                 |
-| 4          | OP17-040 Edward Newgate                                         |
-| 4          | OP17-042 Kaido                                                  |
-| 4          | OP17-044 Captain John                                           |
-| 4          | OP17-045 Kyo                                                    |
-| 4          | OP17-046 Gloriosa                                               |
-| 4          | OP17-048 Shiki                                                  |
-| 4          | OP17-049 Charlotte Linlin                                       |
-| 4          | OP17-050 Streusen                                               |
-| 4          | OP17-052 Don Marlon                                             |
-| 4          | OP17-054 Miss Buckingham Stussy                                 |
-| 4          | OP17-055 There's No Authority in This World That Can Stop Me!!! |
-| 4          | OP17-056 Rocks Pirates                                          |
-| 1          | OP17-057 Fullalead                                              |
-| 4          | OP17-118 Rocks D. Xebec                                         |
-
-Total: 1 Líder + 50 cartas.
+Quando a seleção de origem permitir zero resultados, a ausência de carta no binding não gera uma ativação. Quando necessário, um filtro `has_ability` pode restringir a seleção às cartas que possuem a habilidade requerida.
 
 ### 21\. Testes de aceitação
 
@@ -2665,98 +2693,118 @@ Os cenários devem ser executados pela engine após a implementação. A aprova�
 
 ### 21.1 Imu
 
-| #   | Situação                                                         | Resultado esperado                                                                       |
-| --- | ---------------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
-| 1   | Início de jogo com Imu                                           | A habilidade de preparação oferece o Stage válido e embaralha o deck depois da operação. |
-| 2   | Imu ativa a habilidade uma vez no turno                          | A habilidade pode ser ativada se os custos forem pagáveis.                               |
-| 3   | Imu tenta ativá-la novamente no mesmo turno                      | A segunda ativação é recusada por once_per_turn.                                         |
-| 4   | The Empty Throne com 19 cartas na Lixeira                        | O modificador de poder aplica-se durante o turno correto.                                |
-| 5   | Mary Geoise está em campo                                        | Personagens Celestial Dragons elegíveis recebem a redução de custo.                      |
-| 6   | Five Elders ativa seu efeito com os alvos necessários na Lixeira | A seleção respeita trait, poder e nomes diferentes.                                      |
-| 7   | Um Five Elder protegido sofre efeito de K.O. do oponente         | A restrição impede o K.O. quando aplicável.                                              |
-| 8   | Ju Peter tem condição de Lixeira satisfeita                      | O poder base dos alvos elegíveis é definido corretamente.                                |
-| 9   | Killingham sofre K.O. com duas cartas na mão                     | O custo opcional pode ser pago e a habilidade executa.                                   |
-| 10  | Killingham sofre K.O. com uma carta na mão                       | O custo não é pagável e a habilidade não é oferecida.                                    |
-| 11  | Evento com Trigger é revelado                                    | O efeito Trigger é executado sem pagar o custo normal do Evento.                         |
-| 12  | Condição de Líder Imu não é satisfeita                           | O efeito condicionado não executa sua operação interna.                                  |
+| #  | Situação                                                         | Resultado esperado                                                                       |
+|----|------------------------------------------------------------------|------------------------------------------------------------------------------------------|
+| 1  | Início de jogo com Imu                                           | A habilidade de preparação oferece o Stage válido e embaralha o deck depois da operação. |
+| 2  | Imu ativa a habilidade uma vez no turno                          | A habilidade pode ser ativada se os custos forem pagáveis.                               |
+| 3  | Imu tenta ativá-la novamente no mesmo turno                      | A segunda ativação é recusada por once_per_turn.                                         |
+| 4  | The Empty Throne com 19 cartas na Lixeira                        | O modificador de poder aplica-se durante o turno correto.                                |
+| 5  | Mary Geoise está em campo                                        | Personagens Celestial Dragons elegíveis recebem a redução de custo.                      |
+| 6  | Five Elders ativa seu efeito com os alvos necessários na Lixeira | A seleção respeita trait, poder e nomes diferentes.                                      |
+| 7  | Um Five Elder protegido sofre efeito de K.O. do oponente         | A restrição impede o K.O. quando aplicável.                                              |
+| 8  | Ju Peter tem condição de Lixeira satisfeita                      | O poder base dos alvos elegíveis é definido corretamente.                                |
+| 9  | Killingham sofre K.O. com duas cartas na mão                     | O custo opcional pode ser pago e a habilidade executa.                                   |
+| 10 | Killingham sofre K.O. com uma carta na mão                       | O custo não é pagável e a habilidade não é oferecida.                                    |
+| 11 | Evento com Trigger é revelado                                    | O efeito Trigger é executado sem pagar o custo normal do Evento.                         |
+| 12 | Condição de Líder Imu não é satisfeita                           | O efeito condicionado não executa sua operação interna.                                  |
 
 ### 21.2 Teach
 
-| #   | Situação                                                | Resultado esperado                                             |
-| --- | ------------------------------------------------------- | -------------------------------------------------------------- |
-| 13  | Teach está em campo e um Personagem entra com On Play   | O timing On Play do oponente é negado conforme o efeito ativo. |
-| 14  | O oponente joga uma carta depois da negação             | A negação também se aplica à nova carta.                       |
-| 15  | O oponente declara um ataque com When Attacking         | O timing When Attacking continua funcionando.                  |
-| 16  | A duração da negação termina                            | On Play volta a funcionar para o jogador afetado.              |
-| 17  | Jesus Burgess seria K.O. por efeito do oponente         | A restrição impede esse K.O.                                   |
-| 18  | Jesus Burgess tem a condição de Lixeira satisfeita      | O modificador de poder é calculado corretamente.               |
-| 19  | Shiryu ataca sem o DON!! exigido                        | A habilidade não é oferecida.                                  |
-| 20  | Avalo Pizarro tenta pagar um custo com Stage descansado | O custo não é pagável.                                         |
-| 21  | Sanjuan Wolf tem a condição de Lixeira satisfeita       | O custo efetivo e Blocker são aplicados corretamente.          |
-| 22  | Kuzan sofre K.O.                                        | O efeito de saída joga a carta válida descansada.              |
+| #  | Situação                                                | Resultado esperado                                             |
+|----|---------------------------------------------------------|----------------------------------------------------------------|
+| 13 | Teach está em campo e um Personagem entra com On Play   | O timing On Play do oponente é negado conforme o efeito ativo. |
+| 14 | O oponente joga uma carta depois da negação             | A negação também se aplica à nova carta.                       |
+| 15 | O oponente declara um ataque com When Attacking         | O timing When Attacking continua funcionando.                  |
+| 16 | A duração da negação termina                            | On Play volta a funcionar para o jogador afetado.              |
+| 17 | Jesus Burgess seria K.O. por efeito do oponente         | A restrição impede esse K.O.                                   |
+| 18 | Jesus Burgess tem a condição de Lixeira satisfeita      | O modificador de poder é calculado corretamente.               |
+| 19 | Shiryu ataca sem o DON!! exigido                        | A habilidade não é oferecida.                                  |
+| 20 | Avalo Pizarro tenta pagar um custo com Stage descansado | O custo não é pagável.                                         |
+| 21 | Sanjuan Wolf tem a condição de Lixeira satisfeita       | O custo efetivo e Blocker são aplicados corretamente.          |
+| 22 | Kuzan sofre K.O.                                        | O efeito de saída joga a carta válida descansada.              |
 
 ### 21.3 Rocks D. Xebec
 
-| #   | Situação                                                                          | Resultado esperado                                                                                          |
-| --- | --------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
-| 23  | Líder declara ataque                                                              | O timing específico do Líder dispara, sem confundir com ataque de Personagem.                               |
-| 24  | A carta revelada pelo Líder possui Rocks Pirates                                  | A condição de trait é satisfeita.                                                                           |
-| 25  | A carta revelada não possui Rocks Pirates                                         | A operação condicional não executa.                                                                         |
-| 26  | Captain John está descansado                                                      | A restrição de alvo de ataque é aplicada.                                                                   |
-| 27  | Captain John está ativo                                                           | A restrição condicionada deixa de existir.                                                                  |
-| 28  | O oponente tenta atacar outro Personagem enquanto Captain John está descansado    | O alvo é recusado.                                                                                          |
-| 29  | O oponente tenta atacar Captain John                                              | O ataque continua permitido, respeitadas as demais regras.                                                  |
-| 30  | O efeito de Linlin oferece duas opções                                            | A decisão é apresentada ao oponente, mas os efeitos continuam sendo controlados pelo jogador da habilidade. |
-| 31  | Kyo seria K.O. por efeito do oponente                                             | A substituição é oferecida e o descarte de duas cartas é pago uma única vez.                                |
-| 32  | Kyo não possui duas cartas disponíveis na mão                                     | A substituição com esse custo não pode ser paga.                                                            |
-| 33  | Streusen olha três cartas                                                         | Todas permanecem identificadas no binding.                                                                  |
-| 34  | Streusen coloca as cartas olhadas no topo                                         | Todas as cartas são colocadas, com a ordem definida pela decisão aplicável.                                 |
-| 35  | OP17-118 está na mão e existe Personagem próprio sem Counter impresso             | O modificador de Counter é aplicado.                                                                        |
-| 36  | OP17-118 está na mão e todos os Personagens próprios possuem Counter impresso     | O modificador não é aplicado.                                                                               |
-| 37  | Não existe Personagem próprio no campo                                            | O modificador não é aplicado.                                                                               |
-| 38  | Existe Líder, mas nenhum Personagem próprio                                       | O modificador não é aplicado.                                                                               |
-| 39  | Existe Personagem próprio com Counter efetivo concedido, mas sem Counter impresso | A condição considera o Counter impresso, conforme o texto da carta.                                         |
-| 40  | Personagem sem Counter impresso está somente na Vida ou Lixeira                   | A carta não participa da verificação.                                                                       |
+| #  | Situação                                                                          | Resultado esperado                                                                                          |
+|----|-----------------------------------------------------------------------------------|-------------------------------------------------------------------------------------------------------------|
+| 23 | Líder declara ataque                                                              | O timing específico do Líder dispara, sem confundir com ataque de Personagem.                               |
+| 24 | A carta revelada pelo Líder possui Rocks Pirates                                  | A condição de trait é satisfeita.                                                                           |
+| 25 | A carta revelada não possui Rocks Pirates                                         | A operação condicional não executa.                                                                         |
+| 26 | Captain John está descansado                                                      | A restrição de alvo de ataque é aplicada.                                                                   |
+| 27 | Captain John está ativo                                                           | A restrição condicionada deixa de existir.                                                                  |
+| 28 | O oponente tenta atacar outro Personagem enquanto Captain John está descansado    | O alvo é recusado.                                                                                          |
+| 29 | O oponente tenta atacar Captain John                                              | O ataque continua permitido, respeitadas as demais regras.                                                  |
+| 30 | O efeito de Linlin oferece duas opções                                            | A decisão é apresentada ao oponente, mas os efeitos continuam sendo controlados pelo jogador da habilidade. |
+| 31 | Kyo seria K.O. por efeito do oponente                                             | A substituição é oferecida e o descarte de duas cartas é pago uma única vez.                                |
+| 32 | Kyo não possui duas cartas disponíveis na mão                                     | A substituição com esse custo não pode ser paga.                                                            |
+| 33 | Streusen olha três cartas                                                         | Todas permanecem identificadas no binding.                                                                  |
+| 34 | Streusen coloca as cartas olhadas no topo                                         | Todas as cartas são colocadas, com a ordem definida pela decisão aplicável.                                 |
+| 35 | OP17-118 está na mão e existe Personagem próprio sem Counter impresso             | O modificador de Counter é aplicado.                                                                        |
+| 36 | OP17-118 está na mão e todos os Personagens próprios possuem Counter impresso     | O modificador não é aplicado.                                                                               |
+| 37 | Não existe Personagem próprio no campo                                            | O modificador não é aplicado.                                                                               |
+| 38 | Existe Líder, mas nenhum Personagem próprio                                       | O modificador não é aplicado.                                                                               |
+| 39 | Existe Personagem próprio com Counter efetivo concedido, mas sem Counter impresso | A condição considera o Counter impresso, conforme o texto da carta.                                         |
+| 40 | Personagem sem Counter impresso está somente na Vida ou Lixeira                   | A carta não participa da verificação.                                                                       |
 
 ### 21.4 Buggy e seleção de cartas
 
 Os seguintes cenários adicionais verificam os recursos introduzidos na versão 1.3.
 
-| #   | Situação                                                                          | Resultado esperado                                                                    |
-| --- | --------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------- |
-| 41  | Mr.3 examina quatro cartas e encontra cartas elegíveis                            | A seleção respeita o filtro e o limite de uma carta.                                  |
-| 42  | Mr.3 não encontra nenhuma carta elegível                                          | Nenhuma carta é adicionada à mão; todas as examinadas seguem para o destino definido. |
-| 43  | Mr.3 seleciona uma carta elegível                                                 | A carta selecionada é revelada quando reveal é TAKEN.                                 |
-| 44  | Mr.3 não seleciona uma carta                                                      | Nenhuma carta é revelada por TAKEN.                                                   |
-| 45  | Mr.3 utiliza reveal: ALL                                                          | Todas as cartas examinadas são reveladas.                                             |
-| 46  | Mr.3 coloca cartas restantes no fundo com rest_order: CHOOSER                     | O jogador responsável determina a ordem final das cartas não selecionadas.            |
-| 47  | Mr.3 coloca cartas restantes no fundo com rest_order: RULES                       | A engine aplica a ordem determinada pelas regras, sem oferecer escolha não prevista.  |
-| 48  | Uma restrição de jogo impede jogar Personagens                                    | O jogador não pode jogar Personagens durante a duração da restrição.                  |
-| 49  | Uma carta de Personagem entra na mão depois da criação da restrição               | A restrição também se aplica à nova carta.                                            |
-| 50  | O jogador tenta jogar um Evento durante uma restrição exclusiva a Personagens     | O Evento continua podendo ser jogado, respeitadas as demais regras.                   |
-| 51  | Mr.4 & Miss.MerryChristmas seleciona um Personagem em cada grupo                  | Cada seleção respeita seu próprio filtro e limite.                                    |
-| 52  | Uma mesma carta satisfaz os filtros dos dois grupos                               | A mesma instância não pode ser selecionada duas vezes.                                |
-| 53  | O primeiro grupo seleciona uma carta que também satisfaz o segundo grupo          | A carta fica indisponível para uma segunda seleção.                                   |
-| 54  | As cartas dos dois grupos são movimentadas ao fundo do deck                       | Todas são movimentadas como um único conjunto.                                        |
-| 55  | A operação utiliza order: CHOOSER                                                 | O jogador determina a ordem conjunta de todas as cartas selecionadas.                 |
-| 56  | Uma resposta de ordenação omite uma das cartas selecionadas                       | A resposta é rejeitada.                                                               |
-| 57  | Uma resposta de ordenação inclui uma carta que não pertence ao conjunto           | A resposta é rejeitada.                                                               |
-| 58  | Uma resposta de ordenação repete uma instância                                    | A resposta é rejeitada.                                                               |
-| 59  | Uma operação de place_on_deck utiliza select e select_groups simultaneamente      | O JSON é rejeitado pelo schema.                                                       |
-| 60  | Uma operação de place_on_deck não possui nenhum dos dois campos de seleção        | O JSON é rejeitado pelo schema.                                                       |
-| 61  | Uma restrição global é aplicada antes de uma carta correspondente entrar no campo | A restrição continua válida quando a carta entra.                                     |
-| 62  | A duração da restrição global termina                                             | A restrição deixa de impedir a ação.                                                  |
+| #  | Situação                                                                          | Resultado esperado                                                                    |
+|----|-----------------------------------------------------------------------------------|---------------------------------------------------------------------------------------|
+| 41 | Mr.3 examina quatro cartas e encontra cartas elegíveis                            | A seleção respeita o filtro e o limite de uma carta.                                  |
+| 42 | Mr.3 não encontra nenhuma carta elegível                                          | Nenhuma carta é adicionada à mão; todas as examinadas seguem para o destino definido. |
+| 43 | Mr.3 seleciona uma carta elegível                                                 | A carta selecionada é revelada quando reveal é TAKEN.                                 |
+| 44 | Mr.3 não seleciona uma carta                                                      | Nenhuma carta é revelada por TAKEN.                                                   |
+| 45 | Mr.3 utiliza reveal: ALL                                                          | Todas as cartas examinadas são reveladas.                                             |
+| 46 | Mr.3 coloca cartas restantes no fundo com rest_order: CHOOSER                     | O jogador responsável determina a ordem final das cartas não selecionadas.            |
+| 47 | Mr.3 coloca cartas restantes no fundo com rest_order: RULES                       | A engine aplica a ordem determinada pelas regras, sem oferecer escolha não prevista.  |
+| 48 | Uma restrição de jogo impede jogar Personagens                                    | O jogador não pode jogar Personagens durante a duração da restrição.                  |
+| 49 | Uma carta de Personagem entra na mão depois da criação da restrição               | A restrição também se aplica à nova carta.                                            |
+| 50 | O jogador tenta jogar um Evento durante uma restrição exclusiva a Personagens     | O Evento continua podendo ser jogado, respeitadas as demais regras.                   |
+| 51 | Mr.4 & Miss.MerryChristmas seleciona um Personagem em cada grupo                  | Cada seleção respeita seu próprio filtro e limite.                                    |
+| 52 | Uma mesma carta satisfaz os filtros dos dois grupos                               | A mesma instância não pode ser selecionada duas vezes.                                |
+| 53 | O primeiro grupo seleciona uma carta que também satisfaz o segundo grupo          | A carta fica indisponível para uma segunda seleção.                                   |
+| 54 | As cartas dos dois grupos são movimentadas ao fundo do deck                       | Todas são movimentadas como um único conjunto.                                        |
+| 55 | A operação utiliza order: CHOOSER                                                 | O jogador determina a ordem conjunta de todas as cartas selecionadas.                 |
+| 56 | Uma resposta de ordenação omite uma das cartas selecionadas                       | A resposta é rejeitada.                                                               |
+| 57 | Uma resposta de ordenação inclui uma carta que não pertence ao conjunto           | A resposta é rejeitada.                                                               |
+| 58 | Uma resposta de ordenação repete uma instância                                    | A resposta é rejeitada.                                                               |
+| 59 | Uma operação de place_on_deck utiliza select e select_groups simultaneamente      | O JSON é rejeitado pelo schema.                                                       |
+| 60 | Uma operação de place_on_deck não possui nenhum dos dois campos de seleção        | O JSON é rejeitado pelo schema.                                                       |
+| 61 | Uma restrição global é aplicada antes de uma carta correspondente entrar no campo | A restrição continua válida quando a carta entra.                                     |
+| 62 | A duração da restrição global termina                                             | A restrição deixa de impedir a ação.                                                  |
 
-### 21.5 Efeito base — EB02-022 Usopp
+### 21.6 Efeito base — EB02-022 Usopp
 
-| #  | Situação                                                                                          | Resultado esperado                                                                 |
-| -- | ------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------- |
-| 63 | Personagem sem `abilities` e `keywords` impressas, mas com Counter +1000                         | Satisfaz `no_base_effect: true`.                                                    |
-| 64 | Personagem cujo único texto de efeito impresso é `[Trigger]`                                      | Não satisfaz `no_base_effect: true`.                                                |
-| 65 | Personagem com texto de efeito impresso recebe uma negação de efeitos                              | Não passa a satisfazer `no_base_effect: true`.                                      |
-| 66 | Personagem sem efeito base recebe um efeito concedido durante a partida                            | Continua satisfazendo `no_base_effect: true`.                                      |
-| 67 | Usopp resolve seu `[On Play]` com poder 5000                                                       | O próprio Usopp é incluído na contagem de Personagens com poder 5000 ou mais.       |
-| 68 | Usopp encontra na mão um Personagem com poder até 6000 e sem efeito base                           | Pode jogar até 1 Personagem sem pagar seu custo normal.                             |
+| #  | Situação                                                                 | Resultado esperado                                                            |
+|----|--------------------------------------------------------------------------|-------------------------------------------------------------------------------|
+| 63 | Personagem sem `abilities` e `keywords` impressas, mas com Counter +1000 | Satisfaz `no_base_effect: true`.                                              |
+| 64 | Personagem cujo único texto de efeito impresso é `[Trigger]`             | Não satisfaz `no_base_effect: true`.                                          |
+| 65 | Personagem com texto de efeito impresso recebe uma negação de efeitos    | Não passa a satisfazer `no_base_effect: true`.                                |
+| 66 | Personagem sem efeito base recebe um efeito concedido durante a partida  | Continua satisfazendo `no_base_effect: true`.                                 |
+| 67 | Usopp resolve seu `[On Play]` com poder 5000                             | O próprio Usopp é incluído na contagem de Personagens com poder 5000 ou mais. |
+| 68 | Usopp encontra na mão um Personagem com poder até 6000 e sem efeito base | Pode jogar até 1 Personagem sem pagar seu custo normal.                       |
+
+### 21.6 Ativação de habilidade de outra carta
+
+| #  | Situação                                                                                                   | Resultado esperado                                                                                               |
+|----|------------------------------------------------------------------------------------------------------------|------------------------------------------------------------------------------------------------------------------|
+| 69 | Uma habilidade utiliza `activate_ability.ref` para ativar outra habilidade da própria carta                | A habilidade identificada é ativada normalmente, preservando a compatibilidade com a forma anterior da operação. |
+| 70 | Uma habilidade utiliza `activate_ability.source` com um binding que contém uma única carta com `[Trigger]` | A habilidade `triggered` com `timing: "TRIGGER"` da carta referenciada é ativada.                                |
+| 71 | A seleção que produz o binding de `source` permite até uma carta, mas nenhuma carta é selecionada          | Nenhuma habilidade é ativada e a resolução continua conforme as regras aplicáveis.                               |
+| 72 | O binding utilizado por `source` contém mais de uma instância de carta                                     | A referência é considerada inválida, pois a operação exige uma única fonte.                                      |
+| 73 | A carta referenciada não possui habilidade correspondente aos campos `kind` e `timing`                     | Nenhuma habilidade é ativada. A engine não inventa uma habilidade alternativa.                                   |
+| 74 | Duas habilidades da carta referenciada possuem o mesmo `kind` e `timing`                                   | A referência exige `id` para identificar inequivocamente a habilidade pretendida.                                |
+| 75 | A habilidade externa referenciada possui `id`, `kind` e `timing` compatíveis                               | Somente a habilidade identificada é ativada.                                                                     |
+| 76 | Uma operação tenta ativar uma habilidade `static`, `replacement` ou `deck_rule`                            | A estrutura é rejeitada, pois esses tipos não são ativáveis por `activate_ability`.                              |
+| 77 | Uma operação externa ativa um Trigger de uma carta que está na mão                                         | O Trigger é executado sem jogar a carta, pagar seu custo normal ou disparar `ON_PLAY`.                           |
+| 78 | A habilidade externa possui condição ou custo próprio                                                      | A condição e o custo declarados na habilidade referenciada são respeitados pela engine.                          |
+| 79 | A habilidade externa utiliza `$self` em uma expressão ou seletor                                           | `$self` identifica a instância da carta referenciada por `source`.                                               |
+| 80 | A habilidade externa termina e a operação de origem possui operações posteriores                           | O contexto original da habilidade que chamou `activate_ability` é restaurado.                                    |
+| 81 | A operação externa utiliza simultaneamente `ref` e `source`                                                | O JSON é rejeitado pelo schema.                                                                                  |
+| 82 | A operação utiliza `source`, mas não informa `ability`                                                     | O JSON é rejeitado pelo schema.                                                                                  |
+| 83 | A operação utiliza `ability`, mas não informa `source`                                                     | O JSON é rejeitado pelo schema.                                                                                  |
 
 ### 22\. Prompt de tradução
 
@@ -2798,6 +2846,20 @@ O prompt utilizado para converter cartas em JSON deve impor as seguintes regras:
 
 * Utilizar `has_ability` quando a seleção depender da existência de uma habilidade com determinado tipo ou timing. Para identificar cartas com `[Trigger]`, utilizar `kind: "triggered"` e `timing: "TRIGGER"`, nunca tratar `TRIGGER` como keyword.
 
+* Utilizar `activate_ability.ref` exclusivamente quando a habilidade ativada pertencer à própria carta que contém a operação.
+
+* Utilizar `activate_ability.source` e `activate_ability.ability` quando o texto instruir a ativação de uma habilidade pertencente a outra carta. `source` deve referenciar um binding previamente declarado que identifique no máximo uma instância de carta.
+
+* Preencher `activate_ability.ability.kind` e `activate_ability.ability.timing` com os atributos da habilidade existente na carta referenciada. Utilizar `activate_ability.ability.id` somente quando necessário para desambiguar habilidades com o mesmo tipo e timing.
+
+* Utilizar somente habilidades `triggered` ou `activated` como destino de `activate_ability` externa. Habilidades `static`, `replacement` e `deck_rule` não são ativáveis por essa operação.
+
+* Não representar a ativação de uma habilidade externa como `play_card`. A ativação não significa jogar a carta referenciada nem pagar seu custo normal de jogo. Não adicionar um efeito `ON_PLAY` que não esteja expresso no texto original.
+
+* Quando a seleção que produz o binding de `source` permitir zero resultados, representar a ausência de ativação sem inventar uma carta ou habilidade.
+
+* Utilizar `has_ability` nos filtros de seleção quando o texto exigir que a carta selecionada possua determinada habilidade, por exemplo, uma habilidade `triggered` com `timing: "TRIGGER"`.
+
 * Utilizar `forbid.by: "BATTLE"` quando uma restrição se aplicar especificamente a K.O. em batalha.
 
 * Utilizar `optional: true` em habilidades `replacement` opcionais quando o texto permitir recusar a substituição.
@@ -2812,7 +2874,7 @@ O prompt utilizado para converter cartas em JSON deve impor as seguintes regras:
 
 * Conferir todas as referências e bindings.
 
-* Usar `dsl_version: "1.5"`.
+* Usar `dsl_version: "1.6"`.
 
 * Preservar o texto original em `source_text` quando disponível.
 
@@ -2859,12 +2921,12 @@ O schema abaixo é parte normativa desta especificação. Um JSON de carta só �
 ```json
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://fl-op-cl.example/schemas/one-piece-card-1.5.schema.json",
-  "title": "One Piece TCG Card DSL 1.5",
+  "$id": "https://fl-op-cl.example/schemas/one-piece-card-1.6.schema.json",
+  "title": "One Piece TCG Card DSL 1.6",
   "type": "object",
   "properties": {
     "dsl_version": {
-      "const": "1.5"
+      "const": "1.6"
     },
     "rules_version": {
       "type": "string",
@@ -3909,6 +3971,25 @@ O schema abaixo é parte normativa desta especificação. Um JSON de carta só �
             "ref": {"type": "string", "minLength": 1}
           },
           "required": ["op", "ref"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "op": {"const": "activate_ability"},
+            "source": {"type": "string", "minLength": 1},
+            "ability": {
+              "type": "object",
+              "properties": {
+                "id": {"type": "string", "minLength": 1},
+                "kind": {"enum": ["triggered", "activated"]},
+                "timing": {"$ref": "#/$defs/timing"}
+              },
+              "required": ["kind", "timing"],
+              "additionalProperties": false
+            }
+          },
+          "required": ["op", "source", "ability"],
           "additionalProperties": false
         },
         {
