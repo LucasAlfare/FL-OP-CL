@@ -1,4 +1,4 @@
-# DSL One Piece TCG 1.7
+# DSL One Piece TCG 1.8
 
 ## 0. Objetivo e pipeline
 
@@ -49,7 +49,7 @@ Cada carta é um objeto JSON com os seguintes campos:
 
 | Campo                | Tipo            | Obrigatório | Significado                                                                 |
 |----------------------|-----------------|------------:|-----------------------------------------------------------------------------|
-| `dsl_version`        | string          |         Sim | Deve ser `"1.7"`.                                                           |
+| `dsl_version`        | string          |         Sim | Deve ser `"1.8"`.                                                           |
 | `rules_version`      | string          |         Sim | Versão das regras usadas na tradução.                                       |
 | `id`                 | string          |         Sim | Identificador oficial da carta.                                             |
 | `name`               | string          |         Sim | Nome impresso.                                                              |
@@ -209,6 +209,7 @@ Todo custo deve ser pagável integralmente antes de a ativação ser oferecida. 
 | `return_don`     | `count`, `to`, `select?` | Devolve DON!! anexados ou na área de custo à zona indicada.                    |
 | `trash`          | `select`                 | Envia as cartas selecionadas à Lixeira como custo.                             |
 | `return_to_hand` | `select`                 | Devolve cartas selecionadas à mão como custo.                                  |
+| `ko`             | `select`                 | Aplica K.O. às cartas selecionadas como custo.                                 |
 | `rest`           | `select`                 | Descansa as cartas selecionadas como custo.                                    |
 | `reveal`         | `select`                 | Revela as cartas selecionadas como custo, sem movê-las nem alterar seu estado. |
 | `trash_life`     | `count`                  | Envia Vida própria à Lixeira como custo.                                       |
@@ -219,6 +220,8 @@ Todo custo deve ser pagável integralmente antes de a ativação ser oferecida. 
 `one_of` oferece somente alternativas integralmente pagáveis. O jogador escolhe uma alternativa e paga seus custos. As demais não são pagas.
 
 `reveal` como custo exige que as cartas selecionadas existam na zona indicada e satisfaçam o filtro no momento do pagamento. Não move as cartas, não as descansa e não altera nenhuma propriedade. A engine apenas valida a seleção e registra a revelação. Um custo `reveal` não é uma operação `reveal`: aquele paga para ativar a habilidade; esta revela cartas durante a resolução.
+
+Um custo `ko` utiliza um seletor para identificar as cartas que sofrerão K.O. durante o pagamento do custo. Esse K.O. faz parte do custo e ocorre antes da execução do efeito da habilidade. A engine aplica as regras de K.O., substituições e demais consequências previstas no Comprehensive Rules. Se o custo não puder ser pago integralmente, a habilidade não é ativada. Um K.O. pago como custo não é uma operação de efeito e não é desfeito caso o efeito posterior não produza resultado.
 
 Uma lista `cost` é executada na ordem declarada. Se um custo posterior se tornar impossível durante a resolução por uma alteração de estado válida, a engine aplica as regras de pagamento e interrupção previstas no Comprehensive Rules. Não deve desfazer custos já pagos.
 
@@ -1379,7 +1382,7 @@ Exemplo: dar até 1 DON!! descansado da área de custo ao Líder ou a 1 Personag
 
 ### add_don
 
-Move DON!! da DON!! Deck para a área de custo.
+Move DON!! da DON!! Deck para a área de custo. O campo opcional `state` define o estado dos DON!! após a movimentação e aceita `ACTIVE` ou `RESTED`. Quando omitido, o padrão é `ACTIVE`.
 
 ### return_don
 
@@ -1813,7 +1816,33 @@ Tipos de evento:
 
 * `LIFE_COUNT_CHANGED`
 
+* `DON_RETURNED_TO_DECK`
+
 `LIFE_COUNT_CHANGED` ocorre sempre que a quantidade de cartas na zona `LIFE` de um jogador muda, independentemente da causa. Para esse evento, `owner` identifica o jogador cuja quantidade de cartas na Vida foi alterada.
+
+`DON_RETURNED_TO_DECK` ocorre quando um ou mais DON!! de um jogador são devolvidos ao DON!! Deck em uma mesma ocorrência de movimentação. Os DON!! podem estar na área de custo ou anexados a cartas. Para esse evento, `owner` identifica o jogador a quem pertenciam os DON!! imediatamente antes da movimentação. O campo opcional `count` utiliza a estrutura `numeric_filter` e compara a quantidade de DON!! devolvidos naquela ocorrência específica. A engine registra uma ocorrência para cada conjunto de DON!! devolvido simultaneamente; movimentações realizadas em ocorrências distintas nunca são somadas, mesmo que aconteçam durante a mesma habilidade ou turno. O evento independe da causa da devolução, que pode ser restringida adicionalmente por `cause` quando aplicável.
+
+Exemplo genérico de uma habilidade que dispara quando pelo menos dois DON!! do próprio jogador são devolvidos simultaneamente:
+
+```json
+{
+  "kind": "triggered",
+  "timing": "ON_EVENT",
+  "event": {
+    "type": "DON_RETURNED_TO_DECK",
+    "owner": "SELF",
+    "count": {
+      "cmp": "ge",
+      "value": 2
+    }
+  },
+  "effect": {
+    "op": "draw",
+    "player": "SELF",
+    "count": 1
+  }
+}
+```
 
 Em habilidades `triggered` com `timing: "ON_EVENT"`, a condição é avaliada quando o evento é registrado, depois que a alteração correspondente no estado foi aplicada. Se a condição for satisfeita, a habilidade fica pendente com essa condição já confirmada. Mudanças posteriores na Vida, inclusive durante a resolução de outros efeitos, não cancelam retroativamente a ativação pendente.
 
@@ -1859,6 +1888,8 @@ Os campos de evento aplicáveis podem restringir:
 * `cause`
 
 * `source`
+
+* `count`
 
 ### Replacement
 
@@ -2302,7 +2333,7 @@ Exemplo de habilidade de Líder que revela a carta do topo e verifica seu trait:
 
 ```json
 {
-  "dsl_version": "1.7",
+  "dsl_version": "1.8",
   "rules_version": "1.2.1",
   "id": "OP17-039",
   "name": "Rocks D. Xebec",
@@ -2386,7 +2417,7 @@ Exemplo de restrição de alvo de ataque enquanto a carta está descansada:
 
 ```json
 {
-  "dsl_version": "1.7",
+  "dsl_version": "1.8",
   "rules_version": "1.2.1",
   "id": "OP17-044",
   "name": "Captain John",
@@ -2427,7 +2458,7 @@ Exemplo de escolha feita pelo oponente:
 
 ```json
 {
-  "dsl_version": "1.7",
+  "dsl_version": "1.8",
   "rules_version": "1.2.1",
   "id": "OP17-049",
   "name": "Charlotte Linlin",
@@ -2482,7 +2513,7 @@ A condição exige que exista pelo menos um Personagem próprio na área de Pers
 
 ```json
 {
-  "dsl_version": "1.7",
+  "dsl_version": "1.8",
   "rules_version": "1.2.1",
   "id": "OP17-118",
   "name": "Rocks D. Xebec",
@@ -2547,7 +2578,7 @@ Exemplo de substituição de K.O. com custo de descarte:
 
 ```json
 {
-  "dsl_version": "1.7",
+  "dsl_version": "1.8",
   "rules_version": "1.2.1",
   "id": "OP17-045",
   "name": "Kyo",
@@ -2604,7 +2635,7 @@ Exemplo de olhar e reorganizar cartas do topo:
 
 ```json
 {
-  "dsl_version": "1.7",
+  "dsl_version": "1.8",
   "rules_version": "1.2.1",
   "id": "OP17-050",
   "name": "Streusen",
@@ -2649,7 +2680,7 @@ Exemplo de condição por quantidade de Personagens e seleção de um Personagem
 
 ```json
 {
-  "dsl_version": "1.7",
+  "dsl_version": "1.8",
   "rules_version": "1.2.1",
   "id": "EB02-022",
   "name": "Usopp",
@@ -2946,7 +2977,7 @@ O prompt utilizado para converter cartas em JSON deve impor as seguintes regras:
 
 * Conferir todas as referências e bindings.
 
-* Usar `dsl_version: "1.7"`.
+* Usar `dsl_version: "1.8"`.
 
 * Preservar o texto original em `source_text` quando disponível.
 
@@ -2993,12 +3024,12 @@ O schema abaixo é parte normativa desta especificação. Um JSON de carta só �
 ```json
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://fl-op-cl.example/schemas/one-piece-card-1.7.schema.json",
-  "title": "One Piece TCG Card DSL 1.7",
+  "$id": "https://fl-op-cl.example/schemas/one-piece-card-1.8.schema.json",
+  "title": "One Piece TCG Card DSL 1.8",
   "type": "object",
   "properties": {
     "dsl_version": {
-      "const": "1.7"
+      "const": "1.8"
     },
     "rules_version": {
       "type": "string",
@@ -3862,6 +3893,15 @@ O schema abaixo é parte normativa desta especificação. Um JSON de carta só �
         {
           "type": "object",
           "properties": {
+            "op": {"const": "ko"},
+            "select": {"$ref": "#/$defs/selector"}
+          },
+          "required": ["op", "select"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
             "op": {"const": "pay_don"},
             "count": {"type": "integer", "minimum": 0}
           },
@@ -4288,7 +4328,8 @@ O schema abaixo é parte normativa desta especificação. Um JSON de carta só �
           "properties": {
             "op": {"const": "add_don"},
             "player": {"$ref": "#/$defs/player"},
-            "count": {"type": "integer", "minimum": 1}
+            "count": {"type": "integer", "minimum": 1},
+            "state": {"enum": ["ACTIVE", "RESTED"]}
           },
           "required": ["op", "player", "count"],
           "additionalProperties": false
@@ -4572,7 +4613,8 @@ O schema abaixo é parte normativa desta especificação. Um JSON de carta só �
             "TRASHED_FROM_HAND",
             "EVENT_ACTIVATED",
             "DAMAGE_TAKEN",
-            "LIFE_COUNT_CHANGED"
+            "LIFE_COUNT_CHANGED",
+            "DON_RETURNED_TO_DECK"
           ]
         },
         "owner": {"$ref": "#/$defs/owner"},
@@ -4586,7 +4628,8 @@ O schema abaixo é parte normativa desta especificação. Um JSON de carta só �
             "BATTLE"
           ]
         },
-        "source": {"$ref": "#/$defs/filter"}
+        "source": {"$ref": "#/$defs/filter"},
+        "count": {"$ref": "#/$defs/numeric_filter"}
       },
       "required": ["type", "owner"],
       "additionalProperties": false
