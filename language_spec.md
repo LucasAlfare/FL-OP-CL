@@ -1,4 +1,4 @@
-# DSL One Piece TCG 1.4
+# DSL One Piece TCG 1.5
 
 ## 0. Objetivo e pipeline
 
@@ -48,7 +48,7 @@ Cada carta é um objeto JSON com os seguintes campos:
 
 | Campo | Tipo | Obrigatório | Significado |
 |---|---|---:|---|
-| `dsl_version` | string | Sim | Deve ser `"1.4"`. |
+| `dsl_version` | string | Sim | Deve ser `"1.5"`. |
 | `rules_version` | string | Sim | Versão das regras usadas na tradução. |
 | `id` | string | Sim | Identificador oficial da carta. |
 | `name` | string | Sim | Nome impresso. |
@@ -110,7 +110,9 @@ Uma condição falsa não paga custos e não cria decisão pendente.
 
 ### `optional`
 
-`optional: true` significa que o jogador pode recusar a ativação ou o custo indicado pela habilidade. Quando recusa, nenhum custo é pago e o efeito não é executado.
+`optional: true` significa que o jogador pode recusar a ativação, o custo ou a aplicação opcional indicada pela habilidade. Quando recusa, nenhum custo é pago e o efeito não é executado.
+
+Em uma habilidade `replacement`, recusar a substituição significa que o evento original não é substituído e continua normalmente, conforme as regras do jogo.
 
 `optional` não substitui `choose`: `optional` representa aceitar ou recusar; `choose` representa selecionar uma entre duas ou mais opções.
 
@@ -518,6 +520,8 @@ Filtros aceitos:
 
 * `no_base_effect`
 
+* `has_ability`
+
 Filtros numéricos usam:
 
 ```json
@@ -561,6 +565,37 @@ Regras de interpretação:
 * A negação dos efeitos de uma carta que possui texto de efeito impresso não faz com que ela passe a satisfazer o filtro.
 
 `no_base_effect` é um critério declarativo de seleção. A DSL descreve a condição; cabe à engine avaliá-la sobre a definição original da carta.
+
+### Habilidade existente
+
+O filtro `has_ability` verifica se uma carta possui pelo menos uma habilidade declarada em `abilities` que corresponda aos critérios informados.
+
+Pode receber:
+
+* `kind`: tipo da habilidade.
+* `timing`: timing da habilidade.
+
+Quando mais de um campo é informado, todos devem corresponder à mesma habilidade.
+
+O filtro não executa nem ativa a habilidade. Ele apenas declara um critério de seleção baseado na estrutura da carta.
+
+A existência de uma habilidade `[Trigger]` é representada por:
+
+* `kind: "triggered"`
+* `timing: "TRIGGER"`
+
+`TRIGGER` não é uma keyword. É um timing de uma habilidade triggered.
+
+Exemplo:
+
+```json
+{
+  "has_ability": {
+    "kind": "triggered",
+    "timing": "TRIGGER"
+  }
+}
+```
 
 ### Seleção composta
 
@@ -1328,6 +1363,16 @@ Concede uma keyword durante a duração indicada.
 
 Impede uma ação definida por `action`, `player` e `target`.
 
+O campo opcional `by` restringe a origem da ação ou do evento que está sendo impedido.
+
+Valores aceitos:
+
+* `OPPONENT_EFFECT`: a restrição aplica-se somente quando a origem é um efeito do oponente.
+
+* `BATTLE`: a restrição aplica-se somente quando a origem é uma batalha.
+
+Quando `by` é omitido, a restrição não limita a origem da ação.
+
 `target` pode ser:
 
 * um `selector`, quando a restrição se aplica a instâncias de cartas identificadas por zona, proprietário e critérios;
@@ -1352,7 +1397,39 @@ Exemplo: impedir que o controlador jogue Personagens durante o restante do turno
 }
 ```
 
-A restrição é avaliada quando uma tentativa de jogo ocorre. Ela também se aplica a cartas que entrarem na mão depois da aplicação do efeito.
+Exemplo: impedir que os Personagens próprios sejam K.O.'d em batalha durante uma duração específica.
+
+```json
+{
+  "op": "forbid",
+  "action": "BE_KOED",
+  "player": "OPPONENT",
+  "target": {
+    "zone": "FIELD",
+    "owner": "SELF",
+    "filter": {
+      "all": [
+        {"card_type": "CHARACTER"},
+        {"traits": "Big Mom Pirates"},
+        {
+          "base_power": {
+            "cmp": "eq",
+            "value": 4000
+          }
+        }
+      ]
+    },
+    "count": {
+      "all": true
+    }
+  },
+  "by": "BATTLE",
+  "duration": "UNTIL_OPPONENT_NEXT_END_PHASE"
+}
+```
+
+A restrição é avaliada quando uma tentativa de ação ocorre. Ela também se aplica a cartas que entrarem na zona depois da aplicação do efeito.
+
 
 ### negate_effects
 
@@ -1477,7 +1554,15 @@ Formato:
 }
 ```
 
-`player` indica quem não pode realizar a ação. `by` restringe a origem quando aplicável.
+`player` indica quem não pode realizar a ação.
+
+`by` restringe a origem da ação ou do evento:
+
+* `OPPONENT_EFFECT`: somente ações originadas por efeitos do oponente.
+
+* `BATTLE`: somente ações ou eventos originados por batalha.
+
+Quando omitido, não existe restrição de origem.
 
 Para impedir que cartas sejam escolhidas como alvo de ataque:
 
@@ -2091,7 +2176,7 @@ Exemplo de habilidade de Líder que revela a carta do topo e verifica seu trait:
 
 ```json
 {
-  "dsl_version": "1.4",
+  "dsl_version": "1.5",
   "rules_version": "1.2.1",
   "id": "OP17-039",
   "name": "Rocks D. Xebec",
@@ -2175,7 +2260,7 @@ Exemplo de restrição de alvo de ataque enquanto a carta está descansada:
 
 ```json
 {
-  "dsl_version": "1.4",
+  "dsl_version": "1.5",
   "rules_version": "1.2.1",
   "id": "OP17-044",
   "name": "Captain John",
@@ -2216,7 +2301,7 @@ Exemplo de escolha feita pelo oponente:
 
 ```json
 {
-  "dsl_version": "1.4",
+  "dsl_version": "1.5",
   "rules_version": "1.2.1",
   "id": "OP17-049",
   "name": "Charlotte Linlin",
@@ -2271,7 +2356,7 @@ A condição exige que exista pelo menos um Personagem próprio na área de Pers
 
 ```json
 {
-  "dsl_version": "1.4",
+  "dsl_version": "1.5",
   "rules_version": "1.2.1",
   "id": "OP17-118",
   "name": "Rocks D. Xebec",
@@ -2336,7 +2421,7 @@ Exemplo de substituição de K.O. com custo de descarte:
 
 ```json
 {
-  "dsl_version": "1.4",
+  "dsl_version": "1.5",
   "rules_version": "1.2.1",
   "id": "OP17-045",
   "name": "Kyo",
@@ -2393,7 +2478,7 @@ Exemplo de olhar e reorganizar cartas do topo:
 
 ```json
 {
-  "dsl_version": "1.4",
+  "dsl_version": "1.5",
   "rules_version": "1.2.1",
   "id": "OP17-050",
   "name": "Streusen",
@@ -2438,7 +2523,7 @@ Exemplo de condição por quantidade de Personagens e seleção de um Personagem
 
 ```json
 {
-  "dsl_version": "1.4",
+  "dsl_version": "1.5",
   "rules_version": "1.2.1",
   "id": "EB02-022",
   "name": "Usopp",
@@ -2711,6 +2796,12 @@ O prompt utilizado para converter cartas em JSON deve impor as seguintes regras:
 
 * Utilizar `filter` como alvo de restrições quando a restrição se aplicar a cartas que satisfaçam critérios, inclusive cartas que entrem posteriormente.
 
+* Utilizar `has_ability` quando a seleção depender da existência de uma habilidade com determinado tipo ou timing. Para identificar cartas com `[Trigger]`, utilizar `kind: "triggered"` e `timing: "TRIGGER"`, nunca tratar `TRIGGER` como keyword.
+
+* Utilizar `forbid.by: "BATTLE"` quando uma restrição se aplicar especificamente a K.O. em batalha.
+
+* Utilizar `optional: true` em habilidades `replacement` opcionais quando o texto permitir recusar a substituição.
+
 * Não criar operações, keywords ou timings.
 
 * Não presumir comportamento que não esteja no texto ou nas regras oficiais.
@@ -2721,7 +2812,7 @@ O prompt utilizado para converter cartas em JSON deve impor as seguintes regras:
 
 * Conferir todas as referências e bindings.
 
-* Usar `dsl_version: "1.4"`.
+* Usar `dsl_version: "1.5"`.
 
 * Preservar o texto original em `source_text` quando disponível.
 
@@ -2768,12 +2859,12 @@ O schema abaixo é parte normativa desta especificação. Um JSON de carta só �
 ```json
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://fl-op-cl.example/schemas/one-piece-card-1.4.schema.json",
-  "title": "One Piece TCG Card DSL 1.4",
+  "$id": "https://fl-op-cl.example/schemas/one-piece-card-1.5.schema.json",
+  "title": "One Piece TCG Card DSL 1.5",
   "type": "object",
   "properties": {
     "dsl_version": {
-      "const": "1.4"
+      "const": "1.5"
     },
     "rules_version": {
       "type": "string",
@@ -3277,6 +3368,32 @@ O schema abaixo é parte normativa desta especificação. Um JSON de carta só �
             "keyword": {"$ref": "#/$defs/keyword"}
           },
           "required": ["keyword"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "has_ability": {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "enum": [
+                    "triggered",
+                    "activated",
+                    "static",
+                    "replacement",
+                    "deck_rule"
+                  ]
+                },
+                "timing": {
+                  "$ref": "#/$defs/timing"
+                }
+              },
+              "minProperties": 1,
+              "additionalProperties": false
+            }
+          },
+          "required": ["has_ability"],
           "additionalProperties": false
         },
         {
@@ -4077,6 +4194,9 @@ O schema abaixo é parte normativa desta especificação. Um JSON de carta só �
                 {"$ref": "#/$defs/filter"}
               ]
             },
+            "by": {
+              "enum": ["OPPONENT_EFFECT", "BATTLE"]
+            },
             "duration": {"$ref": "#/$defs/duration"}
           },
           "required": ["op", "action", "player", "target", "duration"],
@@ -4229,7 +4349,7 @@ O schema abaixo é parte normativa desta especificação. Um JSON de carta só �
             },
             "action": {"$ref": "#/$defs/action"},
             "player": {"$ref": "#/$defs/player"},
-            "by": {"enum": ["OPPONENT_EFFECT"]}
+            "by": {"enum": ["OPPONENT_EFFECT", "BATTLE"]}
           },
           "required": ["type", "target", "action", "player"],
           "additionalProperties": false
