@@ -1,4 +1,4 @@
-# DSL One Piece TCG 1.8
+# DSL One Piece TCG 1.9
 
 ## 0. Objetivo e pipeline
 
@@ -49,7 +49,7 @@ Cada carta é um objeto JSON com os seguintes campos:
 
 | Campo                | Tipo            | Obrigatório | Significado                                                                 |
 |----------------------|-----------------|------------:|-----------------------------------------------------------------------------|
-| `dsl_version`        | string          |         Sim | Deve ser `"1.8"`.                                                           |
+| `dsl_version`        | string          |         Sim | Deve ser `"1.9"`.                                                           |
 | `rules_version`      | string          |         Sim | Versão das regras usadas na tradução.                                       |
 | `id`                 | string          |         Sim | Identificador oficial da carta.                                             |
 | `name`               | string          |         Sim | Nome impresso.                                                              |
@@ -1666,17 +1666,38 @@ Anula efeitos aplicáveis ao alvo conforme as regras.
 
 ### counter
 
-Adiciona ou reduz Counter efetivo.
+Modifica o Counter efetivo do alvo. O campo `mode` determina como o valor de `amount` será aplicado:
+
+- `ADD`: adiciona `amount` ao Counter efetivo atual. Um valor positivo aumenta o Counter; um valor negativo o reduz.
+- `SET`: define o Counter efetivo do alvo como o valor de `amount`, substituindo o valor que resultaria do Counter impresso e dos modificadores anteriores na ordem de aplicação.
+
+Quando `mode` é omitido, o padrão é `ADD`, preservando a semântica das declarações existentes. `amount` aceita uma expressão numérica e pode ser calculado dinamicamente.
+
+Exemplo de adição de Counter:
 
 ```json
 {
   "type": "counter",
+  "mode": "ADD",
   "target": "$self",
   "amount": 2000
 }
 ```
 
-O modificador pode atuar sobre uma carta na mão se `active_zones` incluir `HAND`. Não altera o Counter impresso.
+Exemplo de definição de Counter para um valor absoluto:
+
+```json
+{
+  "type": "counter",
+  "mode": "SET",
+  "target": "$self",
+  "amount": 2000
+}
+```
+
+Uma carta com Counter impresso de 1000 que recebe `SET` com `amount: 2000` passa a ter `effective_counter` igual a 2000, e não 3000. Com `ADD` e o mesmo valor, seu `effective_counter` passa a ser 3000.
+
+Quando houver mais de um modificador aplicável, a engine os aplica na ordem determinada pelas Comprehensive Rules. O modificador pode atuar sobre uma carta na mão se `active_zones` incluir `HAND`. Nenhum desses modos altera o Counter impresso.
 
 ### negate_timing
 
@@ -2333,7 +2354,7 @@ Exemplo de habilidade de Líder que revela a carta do topo e verifica seu trait:
 
 ```json
 {
-  "dsl_version": "1.8",
+  "dsl_version": "1.9",
   "rules_version": "1.2.1",
   "id": "OP17-039",
   "name": "Rocks D. Xebec",
@@ -2417,7 +2438,7 @@ Exemplo de restrição de alvo de ataque enquanto a carta está descansada:
 
 ```json
 {
-  "dsl_version": "1.8",
+  "dsl_version": "1.9",
   "rules_version": "1.2.1",
   "id": "OP17-044",
   "name": "Captain John",
@@ -2458,7 +2479,7 @@ Exemplo de escolha feita pelo oponente:
 
 ```json
 {
-  "dsl_version": "1.8",
+  "dsl_version": "1.9",
   "rules_version": "1.2.1",
   "id": "OP17-049",
   "name": "Charlotte Linlin",
@@ -2513,7 +2534,7 @@ A condição exige que exista pelo menos um Personagem próprio na área de Pers
 
 ```json
 {
-  "dsl_version": "1.8",
+  "dsl_version": "1.9",
   "rules_version": "1.2.1",
   "id": "OP17-118",
   "name": "Rocks D. Xebec",
@@ -2578,7 +2599,7 @@ Exemplo de substituição de K.O. com custo de descarte:
 
 ```json
 {
-  "dsl_version": "1.8",
+  "dsl_version": "1.9",
   "rules_version": "1.2.1",
   "id": "OP17-045",
   "name": "Kyo",
@@ -2635,7 +2656,7 @@ Exemplo de olhar e reorganizar cartas do topo:
 
 ```json
 {
-  "dsl_version": "1.8",
+  "dsl_version": "1.9",
   "rules_version": "1.2.1",
   "id": "OP17-050",
   "name": "Streusen",
@@ -2680,7 +2701,7 @@ Exemplo de condição por quantidade de Personagens e seleção de um Personagem
 
 ```json
 {
-  "dsl_version": "1.8",
+  "dsl_version": "1.9",
   "rules_version": "1.2.1",
   "id": "EB02-022",
   "name": "Usopp",
@@ -2909,6 +2930,14 @@ Os seguintes cenários adicionais verificam os recursos introduzidos na versão 
 | 91 | A quantidade de cartas na Vida muda, mas o resultado não satisfaz a condição declarada                  | A habilidade não é colocada como ativação pendente.                                                                                              |
 | 92 | A fonte de um modificador `set_base_power` deixa de estar ativa ou sua condição deixa de ser satisfeita | `current_base_power` é recalculado a partir do valor impresso e dos demais modificadores ainda aplicáveis.                                       |
 
+### 21.8 Counter efetivo — Portgas.D.Ace OP16-118
+
+| #  | Situação                                                                                  | Resultado esperado                                                        |
+|----|-------------------------------------------------------------------------------------------|---------------------------------------------------------------------------|
+| 93 | Uma carta com Counter impresso de 1000 recebe `counter` com `mode: "SET"` e `amount: 2000` | `effective_counter` passa a ser 2000, sem somar o Counter impresso.       |
+| 94 | Uma carta com Counter impresso de 1000 recebe `counter` com `mode: "ADD"` e `amount: 2000` | `effective_counter` passa a ser 3000.                                     |
+| 95 | Uma carta com Counter impresso de 1000 recebe `counter` sem informar `mode` e `amount: 2000` | O padrão `ADD` é aplicado e `effective_counter` passa a ser 3000.          |
+
 ### 22\. Prompt de tradução
 
 O prompt utilizado para converter cartas em JSON deve impor as seguintes regras:
@@ -2931,7 +2960,7 @@ O prompt utilizado para converter cartas em JSON deve impor as seguintes regras:
 
 * Distinguir cartas reveladas de cartas movimentadas.
 
-* Distinguir Counter impresso de Counter efetivo.
+* Distinguir Counter impresso de Counter efetivo. Utilizar `mode: "SET"` quando o texto definir um valor absoluto de Counter e `mode: "ADD"` quando adicionar ou reduzir o Counter. Omitir `mode` somente quando se aplicar o comportamento padrão `ADD`.
 
 * Utilizar `no_base_effect: true` em filtros que exijam cartas sem efeito base, considerando o texto de efeito impresso originalmente e não efeitos concedidos ou negados durante a partida.
 
@@ -2977,7 +3006,7 @@ O prompt utilizado para converter cartas em JSON deve impor as seguintes regras:
 
 * Conferir todas as referências e bindings.
 
-* Usar `dsl_version: "1.8"`.
+* Usar `dsl_version: "1.9"`.
 
 * Preservar o texto original em `source_text` quando disponível.
 
@@ -3024,12 +3053,12 @@ O schema abaixo é parte normativa desta especificação. Um JSON de carta só �
 ```json
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://fl-op-cl.example/schemas/one-piece-card-1.8.schema.json",
-  "title": "One Piece TCG Card DSL 1.8",
+  "$id": "https://fl-op-cl.example/schemas/one-piece-card-1.9.schema.json",
+  "title": "One Piece TCG Card DSL 1.9",
   "type": "object",
   "properties": {
     "dsl_version": {
-      "const": "1.8"
+      "const": "1.9"
     },
     "rules_version": {
       "type": "string",
@@ -4579,6 +4608,10 @@ O schema abaixo é parte normativa desta especificação. Um JSON de carta só �
           "type": "object",
           "properties": {
             "type": {"const": "counter"},
+            "mode": {
+              "enum": ["ADD", "SET"],
+              "default": "ADD"
+            },
             "target": {
               "anyOf": [
                 {"const": "$self"},
