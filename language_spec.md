@@ -1,4 +1,4 @@
-# DSL One Piece TCG 1.6
+# DSL One Piece TCG 1.7
 
 ## 0. Objetivo e pipeline
 
@@ -49,7 +49,7 @@ Cada carta é um objeto JSON com os seguintes campos:
 
 | Campo                | Tipo            | Obrigatório | Significado                                                                 |
 |----------------------|-----------------|------------:|-----------------------------------------------------------------------------|
-| `dsl_version`        | string          |         Sim | Deve ser `"1.6"`.                                                           |
+| `dsl_version`        | string          |         Sim | Deve ser `"1.7"`.                                                           |
 | `rules_version`      | string          |         Sim | Versão das regras usadas na tradução.                                       |
 | `id`                 | string          |         Sim | Identificador oficial da carta.                                             |
 | `name`               | string          |         Sim | Nome impresso.                                                              |
@@ -104,6 +104,8 @@ Campos adicionais permitidos conforme o tipo:
 ### `condition`
 
 Em habilidades `triggered` e `activated`, a condição é verificada na janela de ativação. Se não for satisfeita, a habilidade não é oferecida nem ativada.
+
+Para habilidades `triggered` com `timing: "ON_EVENT"`, a condição é avaliada no momento em que o evento correspondente é registrado, considerando o estado imediatamente após a ocorrência do evento. Quando satisfeita, a ativação pendente preserva esse resultado e não é cancelada por mudanças posteriores de estado ocorridas antes da resolução da habilidade.
 
 Em habilidades `static`, a condição é continuamente reavaliada sempre que o estado relevante muda.
 
@@ -251,10 +253,15 @@ Uma expressão deve resultar em inteiro. Divisão por zero é inválida e não p
 
 - `cost`: custo efetivo.
 - `base_cost`: custo impresso.
-- `power`: poder efetivo.
-- `base_power`: poder impresso.
+- `power`: poder efetivo, calculado a partir do poder base atual e dos modificadores de poder aplicáveis.
+- `base_power`: poder base impresso.
+- `current_base_power`: poder base atual, após os efeitos que definem o poder base.
 - `counter`: Counter impresso.
 - `effective_counter`: Counter após modificadores aplicáveis.
+
+`base_power` é um dado impresso e não muda durante a partida. `current_base_power` começa com o valor de `base_power` e representa o valor considerado pelas regras depois da aplicação dos efeitos que definem o poder base. Modificadores aditivos de poder não alteram `current_base_power`; eles afetam somente `power`.
+
+Uma referência como `{"ref":"$target.current_base_power"}` lê o poder base atual; `{"ref":"$target.base_power"}` lê o valor impresso.
 
 `counter` não deve ser confundido com `effective_counter`. Filtros de cartas que verificam se a carta possui Counter impresso devem utilizar `counter`.
 
@@ -461,6 +468,8 @@ Campos permitidos:
 
 * `base_power`
 
+* `current_base_power`
+
 A soma considera todas as cartas selecionadas, não cada carta isoladamente.
 
 ### Bindings de seleção
@@ -521,6 +530,8 @@ Filtros aceitos:
 
 * `base_power`
 
+* `current_base_power`
+
 * `counter`
 
 * `no_base_effect`
@@ -579,10 +590,13 @@ Pode receber:
 
 * `kind`: tipo da habilidade.
 * `timing`: timing da habilidade.
+* `effective`: quando `true`, exige que a habilidade continue efetiva no estado atual, sem estar negada ou suprimida por efeitos aplicáveis.
 
-Quando mais de um campo é informado, todos devem corresponder à mesma habilidade.
+Quando mais de um campo de identificação é informado, todos devem corresponder à mesma habilidade. Pelo menos um entre `kind` e `timing` deve ser informado.
 
-O filtro não executa nem ativa a habilidade. Ele apenas declara um critério de seleção baseado na estrutura da carta.
+Quando `effective` é omitido ou `false`, o filtro verifica somente a existência da habilidade declarada na carta. Quando é `true`, também verifica se a habilidade continua efetiva no estado atual. Essa verificação considera efeitos que neguem a habilidade, mas não exige que seu timing esteja aberto, que sua condição de ativação seja satisfeita ou que seus custos possam ser pagos naquele instante.
+
+O filtro não executa nem ativa a habilidade. Ele apenas declara um critério de seleção baseado na estrutura da carta e, quando solicitado, em sua efetividade atual.
 
 A existência de uma habilidade `[Trigger]` é representada por:
 
@@ -591,13 +605,14 @@ A existência de uma habilidade `[Trigger]` é representada por:
 
 `TRIGGER` não é uma keyword. É um timing de uma habilidade triggered.
 
-Exemplo:
+Exemplo de verificação da existência declarada de um Trigger que também precisa continuar efetivo:
 
 ```json
 {
   "has_ability": {
     "kind": "triggered",
-    "timing": "TRIGGER"
+    "timing": "TRIGGER",
+    "effective": true
   }
 }
 ```
@@ -1389,7 +1404,7 @@ Altera o custo efetivo de cartas selecionadas.
 
 ### set_base_power
 
-Define o poder base das cartas selecionadas. Não deve ser confundido com um modificador aditivo de poder.
+Define o poder base atual das cartas selecionadas durante a duração indicada. Não altera o valor impresso de `base_power` nem adiciona poder diretamente. O poder efetivo (`power`) é recalculado a partir de `current_base_power` e dos modificadores de poder aplicáveis.
 
 ### grant_keyword
 
@@ -1568,7 +1583,11 @@ Adiciona ou reduz custo efetivo.
 
 ### set_base_power
 
-Define o poder base.
+Define o poder base atual. Não altera o valor impresso de `base_power`.
+
+Durante cada avaliação de efeitos contínuos, a engine reconstrói os valores atuais a partir das propriedades impressas e aplica os modificadores ativos na ordem determinada pelas Comprehensive Rules. O seletor de cada modificador é avaliado imediatamente antes de sua aplicação, usando o estado resultante dos modificadores anteriores nessa ordem. O modificador não pode usar o valor que ele próprio acabou de produzir para alterar retroativamente sua própria elegibilidade, nem ser alternado repetidamente durante a mesma avaliação.
+
+Quando uma mudança relevante de estado ocorrer, a engine realiza uma nova avaliação completa, partindo novamente dos valores impressos. O resultado calculado na avaliação anterior não é acumulado. A interação e a ordem entre modificadores simultâneos seguem as Comprehensive Rules.
 
 ### keyword
 
@@ -1792,7 +1811,44 @@ Tipos de evento:
 
 * `DAMAGE_TAKEN`
 
-Um evento pode restringir:
+* `LIFE_COUNT_CHANGED`
+
+`LIFE_COUNT_CHANGED` ocorre sempre que a quantidade de cartas na zona `LIFE` de um jogador muda, independentemente da causa. Para esse evento, `owner` identifica o jogador cuja quantidade de cartas na Vida foi alterada.
+
+Em habilidades `triggered` com `timing: "ON_EVENT"`, a condição é avaliada quando o evento é registrado, depois que a alteração correspondente no estado foi aplicada. Se a condição for satisfeita, a habilidade fica pendente com essa condição já confirmada. Mudanças posteriores na Vida, inclusive durante a resolução de outros efeitos, não cancelam retroativamente a ativação pendente.
+
+Exemplo genérico de uma habilidade que depende de a quantidade de cartas na própria Vida ser zero após uma mudança:
+
+```json
+{
+  "kind": "triggered",
+  "timing": "ON_EVENT",
+  "event": {
+    "type": "LIFE_COUNT_CHANGED",
+    "owner": "SELF"
+  },
+  "condition": {
+    "cmp": {
+      "left": {
+        "count": {
+          "zone": "LIFE",
+          "owner": "SELF",
+          "count": {"all": true}
+        }
+      },
+      "operator": "eq",
+      "right": 0
+    }
+  },
+  "effect": {
+    "op": "draw",
+    "player": "SELF",
+    "count": 1
+  }
+}
+```
+
+Os campos de evento aplicáveis podem restringir:
 
 * `owner`
 
@@ -1983,6 +2039,8 @@ O schema não consegue verificar todas as referências e relações entre objeto
 * bindings declarados antes do uso;
 
 * referências de habilidades existentes;
+
+* validade das propriedades utilizadas em expressões, filtros e somatórios, incluindo propriedades impressas e dinâmicas;
 
 * validade de `activate_ability.ref` como referência a uma habilidade existente na própria carta;
 
@@ -2244,7 +2302,7 @@ Exemplo de habilidade de Líder que revela a carta do topo e verifica seu trait:
 
 ```json
 {
-  "dsl_version": "1.6",
+  "dsl_version": "1.7",
   "rules_version": "1.2.1",
   "id": "OP17-039",
   "name": "Rocks D. Xebec",
@@ -2328,7 +2386,7 @@ Exemplo de restrição de alvo de ataque enquanto a carta está descansada:
 
 ```json
 {
-  "dsl_version": "1.6",
+  "dsl_version": "1.7",
   "rules_version": "1.2.1",
   "id": "OP17-044",
   "name": "Captain John",
@@ -2369,7 +2427,7 @@ Exemplo de escolha feita pelo oponente:
 
 ```json
 {
-  "dsl_version": "1.6",
+  "dsl_version": "1.7",
   "rules_version": "1.2.1",
   "id": "OP17-049",
   "name": "Charlotte Linlin",
@@ -2424,7 +2482,7 @@ A condição exige que exista pelo menos um Personagem próprio na área de Pers
 
 ```json
 {
-  "dsl_version": "1.6",
+  "dsl_version": "1.7",
   "rules_version": "1.2.1",
   "id": "OP17-118",
   "name": "Rocks D. Xebec",
@@ -2489,7 +2547,7 @@ Exemplo de substituição de K.O. com custo de descarte:
 
 ```json
 {
-  "dsl_version": "1.6",
+  "dsl_version": "1.7",
   "rules_version": "1.2.1",
   "id": "OP17-045",
   "name": "Kyo",
@@ -2546,7 +2604,7 @@ Exemplo de olhar e reorganizar cartas do topo:
 
 ```json
 {
-  "dsl_version": "1.6",
+  "dsl_version": "1.7",
   "rules_version": "1.2.1",
   "id": "OP17-050",
   "name": "Streusen",
@@ -2591,7 +2649,7 @@ Exemplo de condição por quantidade de Personagens e seleção de um Personagem
 
 ```json
 {
-  "dsl_version": "1.6",
+  "dsl_version": "1.7",
   "rules_version": "1.2.1",
   "id": "EB02-022",
   "name": "Usopp",
@@ -2806,6 +2864,20 @@ Os seguintes cenários adicionais verificam os recursos introduzidos na versão 
 | 82 | A operação utiliza `source`, mas não informa `ability`                                                     | O JSON é rejeitado pelo schema.                                                                                  |
 | 83 | A operação utiliza `ability`, mas não informa `source`                                                     | O JSON é rejeitado pelo schema.                                                                                  |
 
+### 21.7 Poder base atual, habilidades efetivas e mudanças na Vida
+
+| #  | Situação                                                                                                | Resultado esperado                                                                                                                               |
+|----|---------------------------------------------------------------------------------------------------------|--------------------------------------------------------------------------------------------------------------------------------------------------|
+| 84 | Uma carta possui `base_power: 4000` e ainda não recebeu efeitos que definam seu poder base              | `base_power` e `current_base_power` são ambos avaliados como 4000.                                                                               |
+| 85 | Um efeito define o poder base atual da carta como 8000                                                  | `current_base_power` torna-se 8000; `power` é recalculado a partir desse valor e dos modificadores aplicáveis; `base_power` continua sendo 4000. |
+| 86 | Um modificador estático seleciona cartas com `current_base_power: 4000` e define o valor como 8000      | A elegibilidade é verificada antes da aplicação do próprio modificador, sem auto-referência ou alternância recursiva.                            |
+| 87 | Dois ou mais modificadores estáticos definem poder base ou dependem de `current_base_power`             | A engine aplica e avalia os modificadores na ordem determinada pelas Comprehensive Rules, sem acumular avaliações anteriores.                    |
+| 88 | Uma carta com habilidade `[Trigger]` tem seus efeitos negados                                           | `has_ability` sem `effective: true` ainda identifica a habilidade declarada; com `effective: true`, não a identifica enquanto estiver negada.    |
+| 89 | A quantidade de cartas na Vida muda e, após a mudança, é zero                                           | Um evento `LIFE_COUNT_CHANGED` com `owner` correspondente é registrado e a condição baseada na contagem de `LIFE` é avaliada nesse estado.       |
+| 90 | Outro efeito altera novamente a Vida depois que uma habilidade `ON_EVENT` foi registrada                | Uma condição satisfeita no registro do evento permanece satisfeita para a ativação pendente e não é invalidada pela alteração posterior.         |
+| 91 | A quantidade de cartas na Vida muda, mas o resultado não satisfaz a condição declarada                  | A habilidade não é colocada como ativação pendente.                                                                                              |
+| 92 | A fonte de um modificador `set_base_power` deixa de estar ativa ou sua condição deixa de ser satisfeita | `current_base_power` é recalculado a partir do valor impresso e dos demais modificadores ainda aplicáveis.                                       |
+
 ### 22\. Prompt de tradução
 
 O prompt utilizado para converter cartas em JSON deve impor as seguintes regras:
@@ -2874,7 +2946,7 @@ O prompt utilizado para converter cartas em JSON deve impor as seguintes regras:
 
 * Conferir todas as referências e bindings.
 
-* Usar `dsl_version: "1.6"`.
+* Usar `dsl_version: "1.7"`.
 
 * Preservar o texto original em `source_text` quando disponível.
 
@@ -2921,12 +2993,12 @@ O schema abaixo é parte normativa desta especificação. Um JSON de carta só �
 ```json
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://fl-op-cl.example/schemas/one-piece-card-1.6.schema.json",
-  "title": "One Piece TCG Card DSL 1.6",
+  "$id": "https://fl-op-cl.example/schemas/one-piece-card-1.7.schema.json",
+  "title": "One Piece TCG Card DSL 1.7",
   "type": "object",
   "properties": {
     "dsl_version": {
-      "const": "1.6"
+      "const": "1.7"
     },
     "rules_version": {
       "type": "string",
@@ -3449,9 +3521,14 @@ O schema abaixo é parte normativa desta especificação. Um JSON de carta só �
                 },
                 "timing": {
                   "$ref": "#/$defs/timing"
-                }
+                },
+                "effective": {"type": "boolean"}
               },
               "minProperties": 1,
+              "anyOf": [
+                {"required": ["kind"]},
+                {"required": ["timing"]}
+              ],
               "additionalProperties": false
             }
           },
@@ -3566,6 +3643,14 @@ O schema abaixo é parte normativa desta especificação. Um JSON de carta só �
         {
           "type": "object",
           "properties": {
+            "current_base_power": {"$ref": "#/$defs/numeric_filter"}
+          },
+          "required": ["current_base_power"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
             "counter": {"$ref": "#/$defs/numeric_filter"}
           },
           "required": ["counter"],
@@ -3604,7 +3689,7 @@ O schema abaixo é parte normativa desta especificação. Um JSON de carta só �
           "type": "object",
           "properties": {
             "field": {
-              "enum": ["cost", "base_cost", "power", "base_power"]
+              "enum": ["cost", "base_cost", "power", "base_power", "current_base_power"]
             },
             "operator": {"$ref": "#/$defs/comparison"},
             "value": {"$ref": "#/$defs/expr"}
@@ -4486,7 +4571,8 @@ O schema abaixo é parte normativa desta especificação. Um JSON de carta só �
             "PLAYED",
             "TRASHED_FROM_HAND",
             "EVENT_ACTIVATED",
-            "DAMAGE_TAKEN"
+            "DAMAGE_TAKEN",
+            "LIFE_COUNT_CHANGED"
           ]
         },
         "owner": {"$ref": "#/$defs/owner"},
