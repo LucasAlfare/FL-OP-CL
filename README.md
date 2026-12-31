@@ -58,7 +58,7 @@ The normative specification is maintained in a single document:
 
 [`language_spec.md`](language_spec.md)
 
-It contains the language grammar, semantic contract, supported constructs, validation requirements, and TOML examples.
+It contains the language grammar, semantic contract, supported constructs, validation requirements, and JSON examples.
 
 This document is the sole normative reference in the development process.
 
