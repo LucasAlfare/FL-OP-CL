@@ -1,8 +1,8 @@
-# DSL One Piece TCG 1.9
+# DSL One Piece TCG 1.10
 
 ## 0. Objetivo e pipeline
 
-A DSL é o contrato entre o texto de uma carta e a engine. Ela representa, em JSON, os dados impressos, as habilidades, os custos, as condições, os alvos e os efeitos de cada carta.
+A DSL é o contrato entre o texto de uma carta e a engine. Ela representa, em JSON, os dados impressos, as habilidades, os custos, as condições, os alvos, as permissões e os efeitos de cada carta.
 
 Pipeline:
 
@@ -38,6 +38,7 @@ Se um texto não puder ser representado, a carta deve ser marcada como `unimplem
 | Seleção de cartas e escolhas               | Declara critérios e responsável                                              | Cria e valida decisões                                   |
 | Timings e gatilhos                         | Declara                                                                      | Controla a janela de ativação                            |
 | Regras de turno, batalha e dano            | —                                                                            | Implementa                                               |
+| Permissões de ações                        | Declara ação, ator e escopo de alvos                                         | Calcula e valida as ações legais                         |
 | Ordem de resolução e substituições         | Declara o que dispara ou substitui                                           | Aplica a ordem normativa                                 |
 | Estado, RNG e informação oculta            | —                                                                            | Implementa                                               |
 | Restrições de deck                         | Declara exceções                                                             | Valida o deck                                            |
@@ -49,7 +50,7 @@ Cada carta é um objeto JSON com os seguintes campos:
 
 | Campo                | Tipo            | Obrigatório | Significado                                                                 |
 |----------------------|-----------------|------------:|-----------------------------------------------------------------------------|
-| `dsl_version`        | string          |         Sim | Deve ser `"1.9"`.                                                           |
+| `dsl_version`        | string          |         Sim | Deve ser `"1.10"`.                                                           |
 | `rules_version`      | string          |         Sim | Versão das regras usadas na tradução.                                       |
 | `id`                 | string          |         Sim | Identificador oficial da carta.                                             |
 | `name`               | string          |         Sim | Nome impresso.                                                              |
@@ -141,7 +142,7 @@ Define em quais zonas a fonte pode manter a habilidade ativa:
 
 Quando omitido em `static` ou `replacement`, o padrão é `["LEADER","FIELD","STAGE"]`.
 
-A zona da fonte controla a existência da habilidade. Os alvos de seus modificadores continuam sendo definidos por `target` ou `select`.
+A zona da fonte controla a existência da habilidade. Os destinatários e escopos de seus modificadores são definidos pelos campos específicos de cada tipo, incluindo `target`, `actor` e `target_scope`.
 
 Exemplo: uma carta na mão pode ter uma habilidade estática que altera seu Counter, desde que declare `active_zones: ["HAND"]`.
 
@@ -333,7 +334,7 @@ Exemplo:
 
 `exists` é falso quando não existe nenhuma carta correspondente. Não deve ser interpretado como verdadeiro para um conjunto vazio.
 
-### 8\. Seletores e filtros
+### 8. Seletores e filtros
 
 Um seletor define quais cartas podem ser escolhidas, quantas podem ser escolhidas e quem toma a decisão.
 
@@ -707,7 +708,7 @@ Exemplo conceitual:
 }
 ```
 
-### 9\. Operações
+### 9. Operações
 
 Operações são os efeitos executados depois do pagamento dos custos.
 
@@ -1340,6 +1341,8 @@ Operações:
 
 * `forbid`
 
+* `grant_permission`
+
 * `negate_effects`
 
 * `negate_timing`
@@ -1485,6 +1488,74 @@ Exemplo: impedir que os Personagens próprios sejam K.O.'d em batalha durante um
 A restrição é avaliada quando uma tentativa de ação ocorre. Ela também se aplica a cartas que entrarem na zona depois da aplicação do efeito.
 
 
+### grant_permission
+
+Concede uma permissão por efeito, com duração declarada, para que uma carta ou conjunto de cartas possa realizar uma ação definida por `permission_action`.
+
+Campos obrigatórios:
+
+* `action`: ação que recebe a permissão, conforme `$defs/permission_action`.
+
+* `actor`: carta ou conjunto de cartas que recebe a permissão, conforme `$defs/permission_actor`.
+
+* `duration`: duração da permissão, conforme `$defs/duration`.
+
+* `target_scope`: obrigatório somente para `action: "ATTACK_TARGET"`; define os alvos adicionais permitidos, conforme `$defs/target_scope`.
+
+`actor` e `target_scope` representam conceitos diferentes. `actor` identifica quem pode realizar a ação. `target_scope` identifica quais cartas podem ser alvos adicionais dessa ação. `target_scope` não identifica o atacante.
+
+`actor` aceita três formas:
+
+* Uma referência textual, como `$self`, `$target`, `$targets` ou outro binding previamente declarado. A referência identifica uma instância ou conjunto de instâncias já produzido por outra operação.
+
+* Um `selector`, resolvido uma única vez durante a resolução de `grant_permission`. A seleção utiliza as regras normais de quantidade e `chooser` e pode criar uma decisão pendente. As instâncias selecionadas recebem a permissão; a seleção não é repetida a cada tentativa de ação. Se a seleção resultar em um conjunto vazio, nenhum ator recebe a permissão.
+
+* Um `actor_scope`, que identifica dinamicamente as cartas correspondentes a `zone`, `owner` e `filter`. O escopo é reavaliado no momento em que a ação é tentada; não seleciona cartas, não cria decisão e não gera binding.
+
+`actor_scope` e `target_scope` utilizam o mesmo formato de escopo de cartas. Ambos exigem `zone` e `owner`, e aceitam `filter` opcional. `zone` pode ser uma zona ou uma lista de zonas. Os filtros são avaliados sobre o estado atual, de modo que cartas que entrem posteriormente na zona ou deixem de satisfazer os critérios sejam incluídas ou excluídas dinamicamente.
+
+Em ambos os escopos, `owner: "SELF"`, `owner: "OPPONENT"` e `owner: "ANY"` são interpretados em relação ao controlador da habilidade que criou a permissão. Em `grant_permission`, esse controlador é registrado quando a operação é resolvida. Em `permission` estática, é o controlador atual da fonte enquanto a habilidade permanecer ativa.
+
+Para `action: "ATTACK_TARGET"`, `actor` identifica o atacante e `target_scope` define alvos adicionais que ele pode escolher. A permissão amplia o conjunto de alvos permitido pelas regras básicas; não substitui nem remove os alvos normalmente legais.
+
+Para `action: "ATTACK"` e `action: "BLOCK"`, `target_scope` não é utilizado e não deve ser informado. Essas permissões tratam da elegibilidade do ator para declarar o ataque ou ser declarado como Blocker, respectivamente, conforme as regras específicas documentadas em `permission_action`.
+
+A permissão modifica somente a dimensão de elegibilidade correspondente à ação declarada. Ela não ignora outras condições necessárias para realizar a ação e não anula `forbid`, `restriction` ou outras restrições aplicáveis. Por exemplo, uma permissão `ATTACK_TARGET` não permite que uma carta descansada ataque; apenas acrescenta alvos elegíveis quando a carta puder atacar.
+
+Permissões simultâneas são combinadas sem duplicar atores ou alvos. Uma carta que corresponda a mais de um escopo aparece uma única vez no conjunto de opções legais.
+
+Exemplo: permitir que a própria carta ataque Personagens ativos do oponente durante o turno atual:
+
+```json
+{
+  "op": "grant_permission",
+  "action": "ATTACK_TARGET",
+  "actor": "$self",
+  "target_scope": {
+    "zone": "FIELD",
+    "owner": "OPPONENT",
+    "filter": {
+      "all": [
+        {"card_type": "CHARACTER"},
+        {"is_rested": false}
+      ]
+    }
+  },
+  "duration": "THIS_TURN"
+}
+```
+
+Exemplo: permitir que a própria carta declare ataques durante o turno atual, sem declarar um escopo de alvos:
+
+```json
+{
+  "op": "grant_permission",
+  "action": "ATTACK",
+  "actor": "$self",
+  "duration": "THIS_TURN"
+}
+```
+
 ### negate_effects
 
 Anula efeitos de cartas selecionadas conforme o escopo e duração definidos.
@@ -1544,6 +1615,24 @@ Valores de ação:
 
 `ATTACK` representa a declaração de um ataque. `ATTACK_TARGET` representa a seleção de uma carta como alvo de ataque. São ações diferentes.
 
+#### Ações aceitas por permissões
+
+As permissões utilizam `permission_action`, uma enumeração própria e distinta de `$defs/action`. `$defs/action` continua descrevendo todas as ações reconhecidas por restrições e outros recursos; nem todo valor dessa enumeração representa uma ação que possa receber uma permissão.
+
+Valores de `permission_action` na versão 1.10:
+
+* `ATTACK`: permite que o ator declare um ataque mesmo quando a regra básica de elegibilidade impediria o ataque por a carta ter sido jogada ou entrado no campo no turno atual. Não permite atacar com uma carta descansada, fora da janela de batalha ou quando outra regra ou restrição independente proibir o ataque.
+
+* `ATTACK_TARGET`: acrescenta os alvos correspondentes a `target_scope` ao conjunto de alvos legais do ator. Não concede, por si só, autorização para declarar um ataque. Exige `target_scope`.
+
+* `BLOCK`: permite que o ator seja declarado como Blocker mesmo sem possuir a keyword `BLOCKER` ou outra concessão equivalente. Não permite bloquear com uma carta descansada nem ignora outras condições ou restrições aplicáveis.
+
+Essas permissões não concedem nem removem keywords: `ATTACK` não concede `RUSH`; `BLOCK` não concede `BLOCKER`; `ATTACK_TARGET` não cria uma keyword. A verificação de `has_keyword` continua refletindo somente as keywords efetivamente impressas ou concedidas.
+
+`ATTACK` e `ATTACK_TARGET` são permissões independentes. `ATTACK` permite iniciar o ataque, mas não amplia seus alvos. `ATTACK_TARGET` amplia os alvos, mas não autoriza um ator que não possa atacar. Quando ambas as exceções forem necessárias, as duas permissões devem estar válidas.
+
+`ATTACK` e `BLOCK` não utilizam `target_scope`. A lista é deliberadamente limitada às ações cujas semânticas de permissão estão definidas nesta versão. Novos valores somente devem ser adicionados quando sua relação com as regras básicas, seus atores e seus alvos estiverem especificados.
+
 ### 9.5 Operações e decisões
 
 Quando uma operação exige escolha do jogador, a engine cria uma decisão pendente. A resolução não continua até a decisão ser respondida.
@@ -1552,11 +1641,11 @@ Se uma operação permitir escolher até N cartas, a decisão pode selecionar me
 
 Se uma operação exigir exatamente N cartas, a engine só oferece a escolha quando existem N alvos válidos.
 
-### 10\. Modificadores estáticos
+### 10. Modificadores estáticos
 
 Uma habilidade `static` contém uma lista de modificadores.
 
-Cada modificador possui `type` e `target`, além dos parâmetros específicos do tipo.
+Cada modificador possui `type` e os campos de ator, alvo ou escopo exigidos pelo seu tipo, além dos parâmetros específicos.
 
 Tipos:
 
@@ -1569,6 +1658,8 @@ Tipos:
 * `keyword`
 
 * `restriction`
+
+* `permission`
 
 * `negate`
 
@@ -1660,6 +1751,53 @@ Exemplo:
 }
 ```
 
+### permission
+
+Concede continuamente uma permissão enquanto a habilidade estática estiver ativa e sua condição, quando existir, for satisfeita.
+
+Campos:
+
+* `action`: ação permitida, conforme `$defs/permission_action`.
+
+* `actor`: `$self` ou um `actor_scope`, conforme `$defs/static_permission_actor`.
+
+* `target_scope`: obrigatório somente para `action: "ATTACK_TARGET"`.
+
+O modificador estático não aceita `selector`, pois uma habilidade estática não cria decisões de seleção. Quando for necessário conceder a permissão a um conjunto variável de cartas, utilize `actor_scope`. O escopo é reavaliado dinamicamente no momento em que a ação é tentada.
+
+Não possui `duration`. A validade acompanha a habilidade estática, incluindo `active_zones` e `condition`. `target_scope` também é avaliado dinamicamente no momento da tentativa da ação.
+
+As permissões não concedem nem removem keywords. Por exemplo, `permission` com `action: "ATTACK"` não concede `RUSH`, e `permission` com `action: "BLOCK"` não concede `BLOCKER`. Elas alteram somente a elegibilidade da ação descrita.
+
+Exemplo: enquanto a habilidade estiver ativa, todos os Personagens próprios podem atacar Personagens ativos do oponente:
+
+```json
+{
+  "kind": "static",
+  "modifiers": [
+    {
+      "type": "permission",
+      "action": "ATTACK_TARGET",
+      "actor": {
+        "zone": "FIELD",
+        "owner": "SELF",
+        "filter": {"card_type": "CHARACTER"}
+      },
+      "target_scope": {
+        "zone": "FIELD",
+        "owner": "OPPONENT",
+        "filter": {
+          "all": [
+            {"card_type": "CHARACTER"},
+            {"is_rested": false}
+          ]
+        }
+      }
+    }
+  ]
+}
+```
+
 ### negate
 
 Anula efeitos aplicáveis ao alvo conforme as regras.
@@ -1703,7 +1841,7 @@ Quando houver mais de um modificador aplicável, a engine os aplica na ordem det
 
 Impede determinado timing para um jogador, conforme a duração e as regras de negação.
 
-### 11\. Durações
+### 11. Durações
 
 Valores:
 
@@ -1729,7 +1867,7 @@ Valores:
 
 A engine remove os modificadores expirados na janela correta do turno ou da batalha. `PERMANENT` permanece enquanto a fonte e as condições de aplicação forem válidas, salvo regra específica que determine o contrário.
 
-### 12\. Keywords
+### 12. Keywords
 
 Keywords reconhecidas:
 
@@ -1749,7 +1887,7 @@ A DSL declara a keyword. A engine implementa seu funcionamento segundo as regras
 
 Uma keyword concedida por efeito deve usar `grant_keyword` ou um modificador `keyword`. Uma keyword impressa deve aparecer em `keywords`.
 
-### 13\. Decisões pendentes
+### 13. Decisões pendentes
 
 Tipos de decisão:
 
@@ -1817,7 +1955,7 @@ A engine deve rejeitar:
 
 A ordenação não pode alterar a propriedade das cartas nem modificar o destino definido pela operação original.
 
-### 14\. Gatilhos por evento e substituições
+### 14. Gatilhos por evento e substituições
 
 Habilidades `triggered` com `timing: "ON_EVENT"` exigem o campo `event`.
 
@@ -1960,7 +2098,7 @@ O evento original não deve ser executado novamente depois de substituído. A en
 
 A substituição só é oferecida quando todos os custos obrigatórios puderem ser pagos e as condições forem satisfeitas.
 
-### 15\. Semântica de resolução
+### 15. Semântica de resolução
 
 * A habilidade só é oferecida quando seu timing e suas condições são válidos.
 
@@ -2052,7 +2190,29 @@ A restrição deve continuar aplicável a cartas que satisfaçam o filtro poster
 
 Exemplo: uma restrição de `PLAY` com filtro `card_type: CHARACTER` impede que o jogador jogue qualquer Personagem durante sua duração, inclusive cartas que ainda não estavam em sua mão quando o efeito foi criado.
 
-### 16\. Validação
+### Permissões de ações
+
+As permissões ampliam a elegibilidade de uma ação somente no aspecto definido por `permission_action`:
+
+* `ATTACK` amplia a elegibilidade do ator para declarar ataques, sem remover requisitos independentes como estar ativo, respeitar a janela de batalha e não estar sujeito a proibição ou restrição aplicável.
+
+* `ATTACK_TARGET` acrescenta ao conjunto básico de alvos legais as cartas que correspondam ao `target_scope` de uma permissão válida para o atacante. A permissão não remove nem substitui os alvos que já eram legais pelas regras básicas.
+
+* `BLOCK` amplia a elegibilidade do ator para ser declarado como Blocker, sem remover requisitos independentes como estar ativo ou não estar sujeito a proibição ou restrição aplicável.
+
+A engine reúne todas as permissões válidas aplicáveis ao ator e à ação. Para `ATTACK_TARGET`, combina os alvos básicos com a união dos escopos adicionais. Em seguida, aplica todas as proibições, restrições e demais requisitos das regras do jogo antes de oferecer ou validar a ação. Permissões duplicadas não duplicam uma mesma opção.
+
+`ATTACK` e `ATTACK_TARGET` são permissões independentes. A primeira amplia a elegibilidade para iniciar ataques; a segunda amplia somente o conjunto de alvos. Uma não implica a outra.
+
+`actor_scope` e `target_scope` são critérios dinâmicos, não listas de cartas capturadas. A engine os avalia sobre o estado atual quando calcula e valida a ação. Uma carta que entre posteriormente na zona pode passar a corresponder; uma carta que deixe de satisfazer o escopo deixa de corresponder.
+
+Quando `actor` utiliza um `selector` em `grant_permission`, a seleção é resolvida uma vez durante a operação e as instâncias resultantes são os destinatários da permissão. Quando utiliza uma referência, o binding deve existir e identificar carta ou conjunto de cartas. Quando utiliza `actor_scope`, o conjunto de atores é calculado dinamicamente. Uma permissão estática aceita somente `$self` ou `actor_scope`, nunca um `selector`.
+
+`SELF`, `OPPONENT` e `ANY` nos escopos são interpretados em relação ao controlador da habilidade que criou a permissão. Para permissões temporárias, esse controlador é registrado na resolução da operação; para permissões estáticas, é o controlador atual da fonte.
+
+Uma permissão não anula `forbid`, `restriction`, restrições de outros efeitos ou requisitos do Comprehensive Rules que não sejam o aspecto de elegibilidade explicitamente coberto por sua `permission_action`.
+
+### 16. Validação
 
 A validação possui duas etapas obrigatórias.
 
@@ -2156,6 +2316,20 @@ O schema não consegue verificar todas as referências e relações entre objeto
 
 * avaliação dinâmica das restrições sobre ações futuras;
 
+* validade de `permission_action` e compatibilidade entre a ação e os campos de ator e escopo;
+
+* declaração prévia e tipo dos bindings utilizados por `grant_permission.actor`;
+
+* resolução única de `grant_permission.actor` quando utilizar `selector`;
+
+* uso de `$self` ou `actor_scope` em `permission.actor` estática, sem seleção ou decisão pendente;
+
+* validade de `actor_scope` e `target_scope`, incluindo zonas, proprietário e filtros;
+
+* obrigatoriedade de `target_scope` para `ATTACK_TARGET` e sua ausência para `ATTACK` e `BLOCK`;
+
+* interpretação de `SELF`, `OPPONENT` e `ANY` em relação ao controlador da fonte da permissão;
+
 * ausência de operações não reconhecidas.
 
 Códigos de erro:
@@ -2190,7 +2364,7 @@ Códigos de erro:
 
 Uma carta com erro é rejeitada integralmente.
 
-### 17\. Regras que a engine implementa
+### 17. Regras que a engine implementa
 
 A engine implementa as regras gerais do One Piece Card Game segundo o Comprehensive Rules adotado.
 
@@ -2240,6 +2414,8 @@ Inclui:
 
 * restrições;
 
+* permissões de ações, incluindo elegibilidade de atores e ampliação de alvos legais;
+
 * condições de vitória;
 
 * informação pública e privada;
@@ -2248,7 +2424,7 @@ Inclui:
 
 A DSL não deve duplicar essas regras em cada carta. Ela declara somente as instruções específicas do texto da carta.
 
-### 18\. Estado e ações da engine
+### 18. Estado e ações da engine
 
 O estado da partida deve representar, no mínimo:
 
@@ -2344,7 +2520,7 @@ A engine deve preservar essas restrições até sua expiração, avaliando os fi
 
 A engine não deve expor cartas ocultas na visão do oponente.
 
-### 19\. Exemplos de cartas representadas
+### 19. Exemplos de cartas representadas
 
 Os exemplos abaixo demonstram estruturas da DSL. Os valores impressos e textos devem ser conferidos com a base oficial de cartas antes da aprovação definitiva.
 
@@ -2354,7 +2530,7 @@ Exemplo de habilidade de Líder que revela a carta do topo e verifica seu trait:
 
 ```json
 {
-  "dsl_version": "1.9",
+  "dsl_version": "1.10",
   "rules_version": "1.2.1",
   "id": "OP17-039",
   "name": "Rocks D. Xebec",
@@ -2438,7 +2614,7 @@ Exemplo de restrição de alvo de ataque enquanto a carta está descansada:
 
 ```json
 {
-  "dsl_version": "1.9",
+  "dsl_version": "1.10",
   "rules_version": "1.2.1",
   "id": "OP17-044",
   "name": "Captain John",
@@ -2479,7 +2655,7 @@ Exemplo de escolha feita pelo oponente:
 
 ```json
 {
-  "dsl_version": "1.9",
+  "dsl_version": "1.10",
   "rules_version": "1.2.1",
   "id": "OP17-049",
   "name": "Charlotte Linlin",
@@ -2534,7 +2710,7 @@ A condição exige que exista pelo menos um Personagem próprio na área de Pers
 
 ```json
 {
-  "dsl_version": "1.9",
+  "dsl_version": "1.10",
   "rules_version": "1.2.1",
   "id": "OP17-118",
   "name": "Rocks D. Xebec",
@@ -2599,7 +2775,7 @@ Exemplo de substituição de K.O. com custo de descarte:
 
 ```json
 {
-  "dsl_version": "1.9",
+  "dsl_version": "1.10",
   "rules_version": "1.2.1",
   "id": "OP17-045",
   "name": "Kyo",
@@ -2656,7 +2832,7 @@ Exemplo de olhar e reorganizar cartas do topo:
 
 ```json
 {
-  "dsl_version": "1.9",
+  "dsl_version": "1.10",
   "rules_version": "1.2.1",
   "id": "OP17-050",
   "name": "Streusen",
@@ -2701,7 +2877,7 @@ Exemplo de condição por quantidade de Personagens e seleção de um Personagem
 
 ```json
 {
-  "dsl_version": "1.9",
+  "dsl_version": "1.10",
   "rules_version": "1.2.1",
   "id": "EB02-022",
   "name": "Usopp",
@@ -2797,7 +2973,7 @@ A operação não joga a carta revelada. Ela identifica e ativa a habilidade Tri
 
 Quando a seleção de origem permitir zero resultados, a ausência de carta no binding não gera uma ativação. Quando necessário, um filtro `has_ability` pode restringir a seleção às cartas que possuem a habilidade requerida.
 
-### 21\. Testes de aceitação
+### 21. Testes de aceitação
 
 Os cenários devem ser executados pela engine após a implementação. A aprovação do schema, isoladamente, não prova que o efeito está correto.
 
@@ -2938,7 +3114,38 @@ Os seguintes cenários adicionais verificam os recursos introduzidos na versão 
 | 94 | Uma carta com Counter impresso de 1000 recebe `counter` com `mode: "ADD"` e `amount: 2000` | `effective_counter` passa a ser 3000.                                     |
 | 95 | Uma carta com Counter impresso de 1000 recebe `counter` sem informar `mode` e `amount: 2000` | O padrão `ADD` é aplicado e `effective_counter` passa a ser 3000.          |
 
-### 22\. Prompt de tradução
+### 21.9 Permissões de ações
+
+| #   | Situação                                                                                             | Resultado esperado                                                                                                  |
+|-----|------------------------------------------------------------------------------------------------------|---------------------------------------------------------------------------------------------------------------------|
+| 96  | `grant_permission` concede `ATTACK_TARGET` ao próprio Personagem para Personagens ativos do oponente | Os Personagens ativos correspondentes passam a ser alvos adicionais legais para ataques do ator.                    |
+| 97  | A duração de uma permissão `grant_permission` termina                                               | A permissão temporária deixa de ampliar a elegibilidade da ação.                                                    |
+| 98  | Uma habilidade estática declara `permission` com `ATTACK_TARGET`                                    | A permissão permanece válida enquanto a habilidade estática estiver ativa e sua condição for satisfeita.          |
+| 99  | Uma fonte estática sai de suas zonas ativas ou sua condição deixa de ser satisfeita                 | A permissão estática deixa de ser aplicada.                                                                         |
+| 100 | `grant_permission.actor` utiliza um `selector`                                                      | A seleção é resolvida uma única vez e as instâncias selecionadas recebem a permissão.                               |
+| 101 | `grant_permission.actor` utiliza um binding que contém várias cartas                                | Todas as instâncias do conjunto recebem a permissão.                                                               |
+| 102 | `grant_permission.actor` utiliza `actor_scope` e uma carta correspondente entra posteriormente     | A carta passa a receber a permissão quando satisfaz o escopo no momento da ação.                                     |
+| 103 | Uma seleção de atores retorna um conjunto vazio                                                    | Nenhum ator recebe a permissão e nenhuma instância é inventada.                                                     |
+| 104 | Uma carta deixa de corresponder a `actor_scope`                                                     | Ela deixa de receber a permissão dinâmica.                                                                          |
+| 105 | Uma carta correspondente entra na zona de `target_scope` depois da concessão                        | Ela passa a ser um alvo adicional elegível quando satisfaz o filtro.                                               |
+| 106 | Um alvo deixa de satisfazer o filtro de `target_scope`                                               | Ele deixa de ser elegível por essa permissão.                                                                       |
+| 107 | Uma permissão `ATTACK` é concedida a um Personagem recém-jogado                                     | O ator pode declarar ataque, respeitando estado, janela de batalha e demais restrições independentes.              |
+| 108 | Uma permissão `BLOCK` é concedida a uma carta sem `BLOCKER`                                        | O ator pode ser declarado como Blocker, respeitando estado e demais restrições independentes.                      |
+| 109 | Um atacante descansado possui permissão `ATTACK_TARGET`                                            | A permissão não permite declarar ataque enquanto o ator estiver descansado.                                        |
+| 110 | Uma carta é alvo básico e também corresponde a `target_scope`                                      | A carta aparece uma única vez no conjunto de alvos legais.                                                         |
+| 111 | Dois escopos de permissões incluem a mesma carta como alvo                                         | A carta aparece uma única vez no conjunto de alvos legais.                                                         |
+| 112 | Um alvo adicional permitido também está sujeito a `forbid` ou `restriction`                         | A proibição ou restrição continua impedindo a ação quando aplicável.                                               |
+| 113 | Uma permissão `ATTACK_TARGET` é aplicada sem informar `target_scope`                                | O JSON é rejeitado pelo schema.                                                                                     |
+| 114 | Uma permissão `ATTACK` ou `BLOCK` informa `target_scope`                                            | O JSON é rejeitado pelo schema.                                                                                     |
+| 115 | Um modificador estático `permission` utiliza um `selector` como `actor`                              | O JSON é rejeitado pelo schema.                                                                                     |
+| 116 | Uma permissão estática utiliza `actor_scope`                                                        | O conjunto de atores é reavaliado sem criar decisões pendentes.                                                    |
+| 117 | Uma permissão `ATTACK_TARGET` é concedida ao atacante                                              | Os alvos normalmente legais pelas regras básicas continuam legais.                                                |
+| 118 | Uma permissão `ATTACK` é concedida a uma carta sem `RUSH`                                           | A carta recebe a permissão de ataque, mas `has_keyword: RUSH` continua falso.                                       |
+| 119 | Uma permissão `BLOCK` é concedida a uma carta sem `BLOCKER`                                        | A carta recebe a permissão de bloquear, mas `has_keyword: BLOCKER` continua falso.                                  |
+| 120 | `owner: "SELF"` ou `owner: "OPPONENT"` é utilizado em um escopo de permissão                      | A referência é interpretada em relação ao controlador da fonte da permissão.                                       |
+| 121 | Um ator possui permissões `ATTACK` e `ATTACK_TARGET` simultaneamente                                | Pode atacar os alvos adicionais se todos os demais requisitos de ataque forem satisfeitos.                         |
+
+### 22. Prompt de tradução
 
 O prompt utilizado para converter cartas em JSON deve impor as seguintes regras:
 
@@ -2996,6 +3203,24 @@ O prompt utilizado para converter cartas em JSON deve impor as seguintes regras:
 
 * Utilizar `optional: true` em habilidades `replacement` opcionais quando o texto permitir recusar a substituição.
 
+* Utilizar `grant_permission` para permissões concedidas por efeitos e `permission` para permissões contínuas de habilidades estáticas.
+
+* Utilizar somente valores declarados em `permission_action`; não tratar `$defs/action` como uma lista automaticamente permissível.
+
+* Separar o ator (`actor`) dos alvos adicionais (`target_scope`). Para ações sem alvo, omitir `target_scope`; para `ATTACK_TARGET`, informá-lo obrigatoriamente.
+
+* Utilizar referências ou bindings para instâncias já identificadas, `selector` para selecionar atores durante `grant_permission` e `actor_scope` para conjuntos dinâmicos de atores.
+
+* Nunca utilizar `selector` em `permission` estática. Para uma habilidade estática que afete um conjunto variável, utilizar `actor_scope`.
+
+* Tratar `actor_scope` e `target_scope` como critérios dinâmicos avaliados no momento da ação, não como escolhas ou bindings.
+
+* Interpretar `SELF`, `OPPONENT` e `ANY` dos escopos em relação ao controlador da fonte da permissão.
+
+* Não representar permissões de ação como concessão de keywords. `ATTACK` não equivale a `RUSH`, e `BLOCK` não equivale a `BLOCKER`.
+
+* Não presumir que uma permissão anule proibições, restrições ou requisitos independentes das regras do jogo.
+
 * Não criar operações, keywords ou timings.
 
 * Não presumir comportamento que não esteja no texto ou nas regras oficiais.
@@ -3006,11 +3231,11 @@ O prompt utilizado para converter cartas em JSON deve impor as seguintes regras:
 
 * Conferir todas as referências e bindings.
 
-* Usar `dsl_version: "1.9"`.
+* Usar `dsl_version: "1.10"`.
 
 * Preservar o texto original em `source_text` quando disponível.
 
-### 23\. Versionamento e aprovação
+### 23. Versionamento e aprovação
 
 Uma carta somente pode entrar no banco aprovado quando:
 
@@ -3028,7 +3253,7 @@ Uma carta somente pode entrar no banco aprovado quando:
 
 Uma alteração no schema ou na semântica exige revalidação das cartas existentes.
 
-### 24\. Limites
+### 24. Limites
 
 * A DSL não substitui as Comprehensive Rules.
 
@@ -3046,19 +3271,19 @@ Uma alteração no schema ou na semântica exige revalidação das cartas existe
 
 * Os exemplos são modelos de representação e precisam ser confrontados com o texto oficial antes de aprovação definitiva.
 
-### 25\. JSON Schema
+### 25. JSON Schema
 
 O schema abaixo é parte normativa desta especificação. Um JSON de carta só é estruturalmente válido quando satisfaz este documento.
 
 ```json
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://fl-op-cl.example/schemas/one-piece-card-1.9.schema.json",
-  "title": "One Piece TCG Card DSL 1.9",
+  "$id": "https://fl-op-cl.example/schemas/one-piece-card-1.10.schema.json",
+  "title": "One Piece TCG Card DSL 1.10",
   "type": "object",
   "properties": {
     "dsl_version": {
-      "const": "1.9"
+      "const": "1.10"
     },
     "rules_version": {
       "type": "string",
@@ -3764,6 +3989,51 @@ O schema abaixo é parte normativa desta especificação. Um JSON de carta só �
       "required": ["zone", "owner", "count"],
       "additionalProperties": false
     },
+    "card_scope": {
+      "type": "object",
+      "properties": {
+        "zone": {
+          "oneOf": [
+            {"$ref": "#/$defs/zone"},
+            {
+              "type": "array",
+              "items": {"$ref": "#/$defs/zone"},
+              "minItems": 1,
+              "uniqueItems": true
+            }
+          ]
+        },
+        "owner": {"$ref": "#/$defs/owner"},
+        "filter": {"$ref": "#/$defs/filter"}
+      },
+      "required": ["zone", "owner"],
+      "additionalProperties": false
+    },
+    "actor_scope": {
+      "$ref": "#/$defs/card_scope"
+    },
+    "target_scope": {
+      "$ref": "#/$defs/card_scope"
+    },
+    "permission_actor": {
+      "anyOf": [
+        {
+          "type": "string",
+          "minLength": 1
+        },
+        {"$ref": "#/$defs/selector"},
+        {"$ref": "#/$defs/actor_scope"}
+      ]
+    },
+    "static_permission_actor": {
+      "anyOf": [
+        {"const": "$self"},
+        {"$ref": "#/$defs/actor_scope"}
+      ]
+    },
+    "permission_action": {
+      "enum": ["ATTACK", "ATTACK_TARGET", "BLOCK"]
+    },
     "cond": {
       "anyOf": [
         {
@@ -4421,6 +4691,28 @@ O schema abaixo é parte normativa desta especificação. Um JSON de carta só �
         {
           "type": "object",
           "properties": {
+            "op": {"const": "grant_permission"},
+            "action": {"$ref": "#/$defs/permission_action"},
+            "actor": {"$ref": "#/$defs/permission_actor"},
+            "target_scope": {"$ref": "#/$defs/target_scope"},
+            "duration": {"$ref": "#/$defs/duration"}
+          },
+          "required": ["op", "action", "actor", "duration"],
+          "allOf": [
+            {
+              "if": {
+                "properties": {"action": {"const": "ATTACK_TARGET"}},
+                "required": ["action"]
+              },
+              "then": {"required": ["target_scope"]},
+              "else": {"not": {"required": ["target_scope"]}}
+            }
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
             "op": {"const": "forbid"},
             "action": {"$ref": "#/$defs/action"},
             "player": {"$ref": "#/$defs/player"},
@@ -4570,6 +4862,27 @@ O schema abaixo é parte normativa desta especificação. Um JSON de carta só �
             "keyword": {"$ref": "#/$defs/keyword"}
           },
           "required": ["type", "target", "keyword"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {"const": "permission"},
+            "action": {"$ref": "#/$defs/permission_action"},
+            "actor": {"$ref": "#/$defs/static_permission_actor"},
+            "target_scope": {"$ref": "#/$defs/target_scope"}
+          },
+          "required": ["type", "action", "actor"],
+          "allOf": [
+            {
+              "if": {
+                "properties": {"action": {"const": "ATTACK_TARGET"}},
+                "required": ["action"]
+              },
+              "then": {"required": ["target_scope"]},
+              "else": {"not": {"required": ["target_scope"]}}
+            }
+          ],
           "additionalProperties": false
         },
         {
