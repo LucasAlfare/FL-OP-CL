@@ -1,4 +1,4 @@
-# DSL One Piece TCG 1.10
+# DSL One Piece TCG 1.11
 
 ## 0. Objetivo e pipeline
 
@@ -20,7 +20,7 @@ A LLM atua somente na preparação do banco de cartas. A engine não chama LLM e
 ### Autoridade das regras
 
 - Texto oficial da carta, considerando erratas aplicáveis.
-- Comprehensive Rules oficial 1.2.1, de 28/08/2026.
+- Comprehensive Rules oficial 1.2.2, de 24/12/2026 (https://en.onepiece-cardgame.com/pdf/rule_comprehensive.pdf).
 - Esta especificação, para definir como representar os efeitos em JSON.
 
 A DSL não substitui o Comprehensive Rules. Ela descreve o que a carta faz; a engine executa o efeito respeitando as regras do jogo.
@@ -37,11 +37,13 @@ Se um texto não puder ser representado, a carta deve ser marcada como `unimplem
 | Ativação de habilidade de outra carta      | Declara a instância por binding e identifica a habilidade por seus atributos | Resolve a referência e executa a habilidade identificada |
 | Seleção de cartas e escolhas               | Declara critérios e responsável                                              | Cria e valida decisões                                   |
 | Timings e gatilhos                         | Declara                                                                      | Controla a janela de ativação                            |
+| Eventos observáveis                        | Declara tipos de evento e filtros de ocorrência e ator                       | Registra ocorrências e identifica os eventos observáveis |
+| Resultados terminais                       | Declara o jogador afetado e o resultado                                      | Determina e registra o encerramento da partida           |
 | Regras de turno, batalha e dano            | —                                                                            | Implementa                                               |
 | Permissões de ações                        | Declara ação, ator e escopo de alvos                                         | Calcula e valida as ações legais                         |
 | Ordem de resolução e substituições         | Declara o que dispara ou substitui                                           | Aplica a ordem normativa                                 |
 | Estado, RNG e informação oculta            | —                                                                            | Implementa                                               |
-| Restrições de deck                         | Declara exceções                                                             | Valida o deck                                            |
+| Regras de construção do deck               | Declara restrições e exceções                                                | Aplica as regras e valida a composição do deck           |
 | Interface, rede e salas                    | —                                                                            | Camada externa                                           |
 
 ## 2. Envelope da carta
@@ -50,7 +52,7 @@ Cada carta é um objeto JSON com os seguintes campos:
 
 | Campo                | Tipo            | Obrigatório | Significado                                                                 |
 |----------------------|-----------------|------------:|-----------------------------------------------------------------------------|
-| `dsl_version`        | string          |         Sim | Deve ser `"1.10"`.                                                           |
+| `dsl_version`        | string          |         Sim | Deve ser `"1.11"`.                                                          |
 | `rules_version`      | string          |         Sim | Versão das regras usadas na tradução.                                       |
 | `id`                 | string          |         Sim | Identificador oficial da carta.                                             |
 | `name`               | string          |         Sim | Nome impresso.                                                              |
@@ -91,6 +93,18 @@ Uma habilidade é um objeto com um dos seguintes valores em `kind`:
 | `replacement` | `replaces`, `with`  | Substitui um evento que ocorreria.                           |
 | `deck_rule`   | `rule`              | Declara uma exceção ou restrição de montagem do deck.        |
 
+Uma habilidade `deck_rule` declara uma regra aplicável durante a construção e a validação de um deck. Não é uma habilidade ativada ou resolvida durante a partida. Conforme a regra 5-1-2-4 do Comprehensive Rules, efeitos relacionados à construção do deck são tratados como efeitos permanentes para esse processo e substituem a regra geral correspondente somente no escopo determinado pelo texto do efeito.
+
+As regras disponíveis são:
+
+* `forbid_in_deck`: proíbe a inclusão de qualquer carta que corresponda ao filtro declarado.
+* `unlimited_copies: true`: remove o limite padrão de quatro cópias para cartas com o mesmo número de carta da fonte da habilidade. Não remove outras restrições de construção do deck.
+* `max_in_deck`: estabelece a quantidade máxima de cartas que correspondem ao filtro declarado. `filter` identifica as cartas contadas e `count` estabelece o limite máximo, sendo zero permitido.
+
+O filtro de uma regra de construção de deck é avaliado sobre as características da definição das cartas, não sobre estados que somente existem durante uma partida, como cartas descansadas, cartas atacando ou DON!! anexados.
+
+Cada regra declarada deve ser aplicada em conjunto com as demais regras de construção do deck. `unlimited_copies` não remove o tamanho obrigatório do deck, as restrições de cor do Líder, as categorias permitidas nem um limite explícito estabelecido por outra regra de construção. Uma carta que possua uma regra de construção não deve ser automaticamente tratada como uma carta sem efeito base.
+
 Campos adicionais permitidos conforme o tipo:
 
 - `id`: identificador local e estável da habilidade.
@@ -122,11 +136,15 @@ Em uma habilidade `replacement`, recusar a substituição significa que o evento
 
 ### `once_per_turn` e `once_per_turn_key`
 
-`once_per_turn: true` limita a habilidade por instância da carta e por turno.
+`once_per_turn: true` limita a ativação e a resolução da habilidade a uma vez por turno e por instância da carta.
 
-Se um texto possuir dois timings que compartilham o mesmo limite, as habilidades devem usar a mesma `once_per_turn_key`. A engine registra a chave por instância da carta. Assim, ativar uma das habilidades impede que a outra seja ativada no mesmo turno.
+Se um texto possuir duas ou mais habilidades que compartilham o mesmo limite, todas devem utilizar a mesma `once_per_turn_key`. A engine registra a chave por instância da carta. Assim, a utilização do limite por uma dessas habilidades impede a utilização pelas demais habilidades que compartilham a chave durante o mesmo turno.
 
 Sem `once_per_turn_key`, cada habilidade possui seu próprio limite.
+
+Quando uma habilidade com limite `once_per_turn` é ativada e resolvida, o limite fica consumido durante aquele turno. Se a habilidade for ativada e, durante o pagamento de seus custos, o jogador se tornar incapaz de pagar um custo restante, deverá pagar os custos ainda possíveis, a operação posterior aos custos não será resolvida e o limite `once_per_turn` continuará consumido, conforme as regras 8-3-1-3-1 e 10-2-13-5 do Comprehensive Rules.
+
+Uma habilidade que não chega a ser ativada por condição não satisfeita, efeito invalidado, timing impedido ou impossibilidade de pagar integralmente os custos antes de sua ativação não consome o limite. A impossibilidade de pagamento anterior à ativação é diferente da interrupção do pagamento depois que a habilidade já foi ativada.
 
 ### `don_requirement`
 
@@ -181,8 +199,8 @@ Semântica:
 - `ON_YOUR_LEADER_ATTACK`: dispara quando o Líder do controlador declara um ataque.
 - `ON_YOUR_LEADER_ATTACKED`: dispara quando o Líder do controlador é escolhido como alvo de um ataque.
 - `BLOCK_STEP`: janela de declaração de Blocker.
-- `ON_BLOCK`: dispara quando uma carta é declarada como Blocker.
-- `ON_K_O`: dispara quando a carta sofre K.O.
+- `ON_BLOCK`: identifica o timing das habilidades automáticas da própria carta quando ela é efetivamente ativada como Blocker durante o Block Step. Não representa uma tentativa inválida de bloqueio nem uma observação global de todas as ativações de Blocker. Para observar globalmente essas ocorrências, utilize `ON_EVENT` com `event.type: "BLOCKER_ACTIVATED"`.
+- `ON_K_O`: identifica o timing de uma habilidade automática quando a própria carta é efetivamente K.O.'d na área de Personagem. A habilidade é ativada enquanto a carta ainda está nessa área; depois da ativação, a carta é movimentada para a Lixeira e o efeito é resolvido enquanto sua fonte está na Lixeira, conforme a regra 10-2-17 do Comprehensive Rules.
 - `ON_LIFE_DAMAGE`: dispara quando o jogador sofre dano na Vida.
 - `ON_DON_ATTACHED`: dispara quando DON!! é anexado à carta.
 - `ON_REMOVED_FROM_FIELD`: dispara quando uma carta sai da área de Personagem ou Stage.
@@ -193,7 +211,7 @@ Semântica:
 - `END_OF_OPPONENT_TURN`: fim do turno do oponente.
 - `MAIN`: janela de ativação manual da Main Phase.
 - `COUNTER`: janela de ativação de efeitos de Counter.
-- `TRIGGER`: identifica uma habilidade impressa como Trigger. Normalmente é ativada quando revelada durante dano na Vida, mas também pode ser ativada por uma instrução `activate_ability` que referencie explicitamente essa habilidade em outra carta. Ou seja, apesar de Trigger ser, por padrão, algo atiivado quando a carta com esse efeito é comprada da vida, esse efeito pode ser manipulado para ser ativado por alguma outra carta.
+- `TRIGGER`: identifica uma habilidade automática impressa como `[Trigger]`. Durante o processamento normal de dano na Vida, quando uma carta com `[Trigger]` é adicionada à mão a partir da Vida, seu controlador pode revelá-la e ativar essa habilidade em vez de adicioná-la à mão sem revelá-la. Se a carta da Vida não puder ser adicionada à mão devido a um efeito ou substituição, seu `[Trigger]` não pode ser ativado. Quando um Trigger é ativado pelo procedimento normal de dano na Vida, a carta não pertence a nenhuma área durante a resolução do efeito e, depois da resolução, é enviada à Lixeira, salvo indicação contrária. A habilidade também pode ser ativada externamente por uma operação `activate_ability` que a identifique explicitamente. Essa ativação externa não executa automaticamente o procedimento de dano na Vida, não remove a carta de sua zona e não a movimenta para a Lixeira.
 - `ON_EVENT`: gatilho definido por um objeto `event`.
 
 As janelas específicas do Líder existem para não disparar um efeito de batalha do Líder quando outro Personagem ataca ou é atacado.
@@ -224,7 +242,11 @@ Todo custo deve ser pagável integralmente antes de a ativação ser oferecida. 
 
 Um custo `ko` utiliza um seletor para identificar as cartas que sofrerão K.O. durante o pagamento do custo. Esse K.O. faz parte do custo e ocorre antes da execução do efeito da habilidade. A engine aplica as regras de K.O., substituições e demais consequências previstas no Comprehensive Rules. Se o custo não puder ser pago integralmente, a habilidade não é ativada. Um K.O. pago como custo não é uma operação de efeito e não é desfeito caso o efeito posterior não produza resultado.
 
-Uma lista `cost` é executada na ordem declarada. Se um custo posterior se tornar impossível durante a resolução por uma alteração de estado válida, a engine aplica as regras de pagamento e interrupção previstas no Comprehensive Rules. Não deve desfazer custos já pagos.
+Uma lista `cost` é paga na ordem declarada. Antes da ativação, todos os custos obrigatórios devem ser integralmente pagáveis. Se não for possível pagar algum custo antes da ativação, a habilidade não é ativada e nenhum custo é pago.
+
+Existe uma situação específica quando a habilidade já foi ativada e o jogador se torna incapaz de pagar um custo restante durante o próprio processo de pagamento. Nesse caso, a engine deve realizar o pagamento de todos os custos ainda possíveis, não desfazer os custos já pagos e impedir a resolução do efeito que viria depois dos custos. Essa interrupção segue a regra 8-3-1-3-1 do Comprehensive Rules. Quando a habilidade possui `once_per_turn`, também se aplica a regra de consumo do limite descrita em 10-2-13-5.
+
+Essa situação não deve ser confundida com a impossibilidade de pagar integralmente os custos antes da ativação. A primeira ocorre depois da ativação e permite pagar o que ainda for possível; a segunda impede que a habilidade seja ativada.
 
 ## 6. Expressões numéricas
 
@@ -257,6 +279,7 @@ Uma expressão deve resultar em inteiro. Divisão por zero é inválida e não p
 
 - `cost`: custo efetivo.
 - `base_cost`: custo impresso.
+- `current_base_cost`: custo base atual, após os efeitos que definem o custo base.
 - `power`: poder efetivo, calculado a partir do poder base atual e dos modificadores de poder aplicáveis.
 - `base_power`: poder base impresso.
 - `current_base_power`: poder base atual, após os efeitos que definem o poder base.
@@ -264,6 +287,12 @@ Uma expressão deve resultar em inteiro. Divisão por zero é inválida e não p
 - `effective_counter`: Counter após modificadores aplicáveis.
 
 `base_power` é um dado impresso e não muda durante a partida. `current_base_power` começa com o valor de `base_power` e representa o valor considerado pelas regras depois da aplicação dos efeitos que definem o poder base. Modificadores aditivos de poder não alteram `current_base_power`; eles afetam somente `power`.
+
+`base_cost` é o custo impresso e não muda durante a partida. `current_base_cost` começa com o valor de `base_cost` e representa o custo base considerado pelas regras depois da aplicação dos efeitos que definem o custo base. `cost` representa o custo efetivo resultante de `current_base_cost` e dos modificadores de custo aplicáveis.
+
+Quando dois ou mais efeitos que definem o poder base de uma mesma carta estabelecem valores diferentes, aplica-se o maior valor, conforme a regra 4-9-2-1 do Comprehensive Rules. A mesma regra de precedência se aplica aos efeitos que definem o custo base, conforme a regra 4-9-2-2. Essa precedência é específica para efeitos que definem valores base e não substitui a ordem normal de aplicação dos demais modificadores.
+
+O poder efetivo de uma carta pode ser negativo. Um poder negativo permanece negativo e, por si só, não faz a carta ser movimentada para outra zona. O custo de uma carta pode assumir um valor negativo durante um cálculo de custo; fora desses cálculos, um custo efetivo negativo é tratado como zero. Quando um cálculo posterior utiliza um custo que se tornou negativo, o valor negativo intermediário continua sendo considerado conforme a regra 1-3-6-2 do Comprehensive Rules.
 
 Uma referência como `{"ref":"$target.current_base_power"}` lê o poder base atual; `{"ref":"$target.base_power"}` lê o valor impresso.
 
@@ -468,6 +497,8 @@ Campos permitidos:
 
 * `base_cost`
 
+* `current_base_cost`
+
 * `power`
 
 * `base_power`
@@ -529,6 +560,8 @@ Filtros aceitos:
 * `cost`
 
 * `base_cost`
+
+* `current_base_cost`
 
 * `power`
 
@@ -750,6 +783,10 @@ Executa as operações na ordem declarada.
 
 Executa `then` quando `cond` é verdadeira. `else` é opcional.
 
+A estrutura `if` também representa a dependência entre cláusulas condicionais do texto da carta. Quando uma cláusula iniciada por "If" não é satisfeita, as cláusulas posteriores que dependem dela não são resolvidas. Por isso, todas as operações textualmente dependentes dessa condição devem ser declaradas dentro do campo `then`, normalmente utilizando uma operação `sequence` para preservar a ordem do texto.
+
+A impossibilidade de executar uma operação dentro de `then` não significa, por si só, que as operações seguintes dessa sequência também devam ser ignoradas. Quando uma cláusula anterior do texto é introduzida por "Then", as cláusulas posteriores ainda podem ser resolvidas mesmo que essa cláusula anterior não possa ser executada, desde que a condição `if` que iniciou a dependência tenha sido satisfeita. Essa distinção segue a regra 4-10 do Comprehensive Rules.
+
 ```json
 {
   "op": "if",
@@ -955,6 +992,8 @@ Operações:
 
 * `draw`
 
+* `draw_up_to`
+
 * `mill`
 
 * `play_card`
@@ -1095,6 +1134,16 @@ Adiciona cartas à Vida.
 ### draw
 
 Compra cartas.
+
+### draw_up_to
+
+Compra até uma quantidade máxima de cartas, declarada por `count`.
+
+A operação permite que o jogador indicado em `player` decida encerrar a ação antes de cada compra individual. Se o jogador optar por continuar, compra exatamente uma carta e recebe novamente a oportunidade de encerrar a ação ou continuar. O procedimento se repete até que o jogador encerre a ação ou a quantidade máxima definida por `count` seja alcançada.
+
+A decisão de encerrar ou continuar utiliza uma decisão pendente `YES_NO` para cada etapa. A decisão não escolhe previamente a quantidade total de cartas que será comprada.
+
+Se `count` resultar em zero ou em valor negativo, nenhuma compra é realizada. Se o jogador continuar quando seu deck estiver sem cartas, a engine aplica imediatamente as regras normais de processamento de derrota por deck vazio. Essa operação representa especificamente o procedimento "draw up to X cards" da regra 4-5-4 do Comprehensive Rules e não deve ser substituída por `draw` com uma quantidade fixa.
 
 ```json
 {
@@ -1315,7 +1364,7 @@ Reorganiza um conjunto de cartas previamente olhado ou revelado.
 
 Quando o texto manda colocar todas as cartas olhadas no topo ou no fundo, a operação move o conjunto inteiro. Se a ordem puder ser escolhida, cria uma decisão `ORDER_CARDS`. Não é permitido descartar silenciosamente cartas do conjunto.
 
-### 9.3 DON!! e estado
+### 9.3 DON!!, estado e resultado da partida
 
 Operações:
 
@@ -1333,9 +1382,13 @@ Operações:
 
 * `modify_power`
 
+* `set_power_to_zero`
+
 * `modify_cost`
 
 * `set_base_power`
+
+* `set_base_cost`
 
 * `grant_keyword`
 
@@ -1354,6 +1407,8 @@ Operações:
 * `change_attack_target`
 
 * `end_battle`
+
+* `game_result`
 
 ### rest e activate
 
@@ -1404,6 +1459,14 @@ Altera o poder efetivo de cartas selecionadas durante a duração indicada.
 }
 ```
 
+### set_power_to_zero
+
+Reduz o poder efetivo das cartas selecionadas pelo mesmo valor que o poder efetivo de cada alvo possuía no momento em que a operação foi ativada. A redução permanece durante a duração indicada.
+
+Se o poder do alvo já for negativo no momento da ativação, a operação não produz alteração naquele alvo. Se o poder for zero, a redução aplicada também é zero.
+
+O valor utilizado para a redução é determinado no momento da ativação e não é recalculado continuamente como um limite fixo de zero. Modificadores posteriores de poder continuam sendo aplicados normalmente durante a duração do efeito. A operação não altera `base_power` nem `current_base_power`.
+
 ### modify_cost
 
 Altera o custo efetivo de cartas selecionadas.
@@ -1411,6 +1474,12 @@ Altera o custo efetivo de cartas selecionadas.
 ### set_base_power
 
 Define o poder base atual das cartas selecionadas durante a duração indicada. Não altera o valor impresso de `base_power` nem adiciona poder diretamente. O poder efetivo (`power`) é recalculado a partir de `current_base_power` e dos modificadores de poder aplicáveis.
+
+### set_base_cost
+
+Define o custo base atual das cartas selecionadas durante a duração indicada. Não altera o custo impresso `base_cost`. O custo efetivo (`cost`) é recalculado a partir de `current_base_cost` e dos modificadores de custo aplicáveis.
+
+Quando vários efeitos `set_base_cost` estabelecem valores diferentes para a mesma carta, aplica-se o maior valor, conforme a regra 4-9-2-2 do Comprehensive Rules.
 
 ### grant_keyword
 
@@ -1591,6 +1660,21 @@ Altera o alvo de um ataque quando as regras permitirem.
 
 Encerra a batalha conforme as regras do jogo.
 
+### game_result
+
+Determina diretamente o resultado da partida para o jogador indicado.
+
+Campos obrigatórios:
+
+* `player`: `SELF` ou `OPPONENT`, relativos ao controlador da habilidade que executa a operação.
+* `result`: `WIN` ou `LOSE`.
+
+Quando `result` é `WIN`, o jogador indicado é declarado vencedor. Quando `result` é `LOSE`, o jogador indicado é declarado perdedor e o outro jogador é declarado vencedor.
+
+A operação é terminal. Quando resolvida, determina imediatamente o resultado e encerra a partida durante o processamento daquele efeito. Nenhuma operação posterior da sequência ou de qualquer operação aninhada continua sendo executada. Habilidades pendentes e decisões pendentes deixam de poder ser resolvidas ou respondidas, e novas ações não podem ser realizadas.
+
+`game_result` não substitui `end_battle`, que encerra somente a batalha. Também não representa as condições normais de vitória e derrota determinadas pelas regras do jogo, empate por loop infinito ou concessão voluntária. Esses resultados são reconhecidos e processados pela engine conforme o Comprehensive Rules.
+
 ### 9.4 Ações
 
 Valores de ação:
@@ -1657,6 +1741,8 @@ Tipos:
 
 * `keyword`
 
+* `set_base_cost`
+
 * `restriction`
 
 * `permission`
@@ -1679,9 +1765,17 @@ Adiciona ou reduz custo efetivo.
 
 Define o poder base atual. Não altera o valor impresso de `base_power`.
 
-Durante cada avaliação de efeitos contínuos, a engine reconstrói os valores atuais a partir das propriedades impressas e aplica os modificadores ativos na ordem determinada pelas Comprehensive Rules. O seletor de cada modificador é avaliado imediatamente antes de sua aplicação, usando o estado resultante dos modificadores anteriores nessa ordem. O modificador não pode usar o valor que ele próprio acabou de produzir para alterar retroativamente sua própria elegibilidade, nem ser alternado repetidamente durante a mesma avaliação.
+Durante cada avaliação de efeitos contínuos, a engine reconstrói os valores atuais a partir das propriedades impressas e aplica os modificadores ativos na ordem determinada pelo Comprehensive Rules. O seletor de cada modificador é avaliado imediatamente antes de sua aplicação, usando o estado resultante dos modificadores anteriores nessa ordem. O modificador não pode usar o valor que ele próprio acabou de produzir para alterar retroativamente sua própria elegibilidade, nem ser alternado repetidamente durante a mesma avaliação.
 
-Quando uma mudança relevante de estado ocorrer, a engine realiza uma nova avaliação completa, partindo novamente dos valores impressos. O resultado calculado na avaliação anterior não é acumulado. A interação e a ordem entre modificadores simultâneos seguem as Comprehensive Rules.
+Existe uma regra específica para efeitos que definem valores base. Quando vários efeitos `set_base_power` afetam a mesma carta e estabelecem valores diferentes, aplica-se o maior valor, independentemente da ordem em que esses efeitos foram declarados ou ativados. O mesmo princípio se aplica aos efeitos `set_base_cost`, utilizando o maior valor definido. Essas regras seguem, respectivamente, as regras 4-9-2-1 e 4-9-2-2 do Comprehensive Rules. Elas não alteram a ordem de aplicação dos demais modificadores.
+
+Quando uma mudança relevante de estado ocorrer, a engine realiza uma nova avaliação completa, partindo novamente dos valores impressos. O resultado calculado na avaliação anterior não é acumulado. A interação e a ordem entre os demais modificadores simultâneos seguem as Comprehensive Rules.
+
+### set_base_cost
+
+Define o custo base atual do alvo. Não altera o valor impresso de `base_cost`. O custo efetivo (`cost`) é calculado a partir de `current_base_cost` e dos modificadores de custo aplicáveis.
+
+Quando vários modificadores `set_base_cost` afetam a mesma carta e definem valores diferentes, o maior valor é aplicado, conforme a regra 4-9-2-2 do Comprehensive Rules.
 
 ### keyword
 
@@ -1977,9 +2071,48 @@ Tipos de evento:
 
 * `DON_RETURNED_TO_DECK`
 
+* `BLOCKER_ACTIVATED`
+
 `LIFE_COUNT_CHANGED` ocorre sempre que a quantidade de cartas na zona `LIFE` de um jogador muda, independentemente da causa. Para esse evento, `owner` identifica o jogador cuja quantidade de cartas na Vida foi alterada.
 
 `DON_RETURNED_TO_DECK` ocorre quando um ou mais DON!! de um jogador são devolvidos ao DON!! Deck em uma mesma ocorrência de movimentação. Os DON!! podem estar na área de custo ou anexados a cartas. Para esse evento, `owner` identifica o jogador a quem pertenciam os DON!! imediatamente antes da movimentação. O campo opcional `count` utiliza a estrutura `numeric_filter` e compara a quantidade de DON!! devolvidos naquela ocorrência específica. A engine registra uma ocorrência para cada conjunto de DON!! devolvido simultaneamente; movimentações realizadas em ocorrências distintas nunca são somadas, mesmo que aconteçam durante a mesma habilidade ou turno. O evento independe da causa da devolução, que pode ser restringida adicionalmente por `cause` quando aplicável.
+
+`BLOCKER_ACTIVATED` ocorre quando um jogador efetivamente ativa uma carta como Blocker durante o Block Step. O evento somente existe quando uma ação válida de Blocker é aceita e ativada pelas regras do jogo. Uma carta possuir a keyword `BLOCKER`, receber permissão `BLOCK` ou estar elegível para bloquear não registra o evento por si só.
+
+Para esse evento:
+
+* `actor` identifica o jogador que efetivamente ativou o Blocker.
+* `owner` identifica o proprietário original da carta utilizada como Blocker.
+* `filter`, quando informado, restringe a carta efetivamente utilizada como Blocker.
+
+`actor` aceita `SELF`, `OPPONENT` ou `ANY`, sempre em relação ao controlador da habilidade que observa o evento. `SELF` identifica uma ação realizada pelo próprio controlador da habilidade observadora; `OPPONENT` identifica uma ação realizada pelo oponente; `ANY` aceita uma ação realizada por qualquer um dos jogadores. `actor` não identifica o proprietário da carta. Essa informação permanece em `owner`.
+
+A ocorrência `BLOCKER_ACTIVATED` corresponde à mesma ativação que satisfaz o timing `ON_BLOCK` da própria carta utilizada como Blocker. A engine não deve criar duas ocorrências distintas para a mesma ativação. Uma habilidade `ON_BLOCK` pertence à carta utilizada como Blocker; uma habilidade `ON_EVENT` com `BLOCKER_ACTIVATED` pode observar a ocorrência a partir de outra carta.
+
+O evento não é registrado para uma tentativa recusada ou inválida. Também não é registrado apenas porque uma carta recebeu permissão `BLOCK`. A permissão não ignora o limite de uma ativação de Blocker por batalha nem permite bloquear um ataque que não possa ser bloqueado pelas regras, incluindo a aplicação de `UNBLOCKABLE`.
+
+A ocorrência deve preservar internamente a identidade exata da instância utilizada como Blocker, o jogador que realizou a ação, o proprietário original da carta e a batalha à qual a ativação pertence. Essa identidade é necessária para que a engine não confunda cópias diferentes da mesma carta e processe corretamente as habilidades vinculadas à ocorrência.
+
+A condição de uma habilidade `ON_EVENT` que observa `BLOCKER_ACTIVATED` é avaliada no momento em que a ocorrência é registrada, conforme as regras de ativação de efeitos automáticos. O resultado dessa avaliação é preservado para a ativação pendente, mas não dispensa a verificação de que a fonte da habilidade ainda pode ser ativada no momento normativo de sua ativação.
+
+Exemplo genérico de filtro de uma ativação de Blocker realizada pelo oponente:
+
+```json
+{
+  "kind": "triggered",
+  "timing": "ON_EVENT",
+  "event": {
+    "type": "BLOCKER_ACTIVATED",
+    "owner": "ANY",
+    "actor": "OPPONENT"
+  },
+  "effect": {
+    "op": "draw",
+    "player": "SELF",
+    "count": 1
+  }
+}
+```
 
 Exemplo genérico de uma habilidade que dispara quando pelo menos dois DON!! do próprio jogador são devolvidos simultaneamente:
 
@@ -2038,17 +2171,21 @@ Exemplo genérico de uma habilidade que depende de a quantidade de cartas na pr�
 
 Os campos de evento aplicáveis podem restringir:
 
-* `owner`
+* `owner`, que identifica o jogador ou proprietário associado à ocorrência conforme a semântica do tipo de evento;
 
-* `filter`
+* `actor`, exclusivamente para `BLOCKER_ACTIVATED`, identificando o jogador que efetivamente realizou a ação;
 
-* `from`
+* `filter`, quando o tipo de evento possuir uma carta associada que possa ser filtrada;
 
-* `cause`
+* `from`;
 
-* `source`
+* `cause`;
 
-* `count`
+* `source`;
+
+* `count`.
+
+Para `BLOCKER_ACTIVATED`, `actor` é obrigatório e `owner` continua identificando o proprietário da carta usada como Blocker. Os dois campos não são intercambiáveis.
 
 ### Replacement
 
@@ -2151,6 +2288,36 @@ A substituição só é oferecida quando todos os custos obrigatórios puderem s
 * A engine não pode transformar falhas de validação em efeitos vazios silenciosos.
 
 * Uma carta marcada como `unimplemented` não pode entrar em uma partida executável.
+
+### Validade e invalidação de efeitos
+
+Um efeito que esteja total ou parcialmente invalidado pelas condições de outro efeito não pode ser executado na parte invalidada. Se estiver totalmente invalidado antes de sua ativação, não pode ser ativado, nenhuma escolha exigida por ele é realizada e nenhum custo de ativação é pago. Se estiver parcialmente invalidado, somente a parte invalidada deixa de ocorrer. Essas regras seguem a seção 8-2 do Comprehensive Rules.
+
+A invalidação de um efeito não deve ser simulada por `may`, por uma escolha artificial ou por uma condição `if` que não esteja expressa no texto da carta. A validade do efeito é uma propriedade normativa verificada pela engine e é diferente de uma condição declarada na habilidade.
+
+Uma carta que possua efeitos invalidados não passa a ser considerada uma carta sem efeito base. Efeitos automáticos ou ativados que já tenham sido ativados e resolvidos não são invalidados retroativamente por outros efeitos. Quando uma carta cujo efeito foi invalidado recebe um novo efeito, esse novo efeito não é automaticamente invalidado, salvo indicação contrária.
+
+### Ativação de efeitos automáticos e movimentação de cartas
+
+Quando o timing de um efeito automático é satisfeito, a engine deve preservar a identidade da carta que satisfez aquele timing. Se essa carta mudar de área antes da ativação do efeito automático, o efeito não é ativado nem resolvido, conforme a regra 8-1-3-1-3 do Comprehensive Rules. A avaliação anterior de uma condição não elimina essa exigência.
+
+Efeitos automáticos cujo timing depende da movimentação de uma carta entre áreas somente são ativados quando a carta é movimentada para uma área aberta, conforme a regra 8-4-5. A engine deve verificar essa condição antes de ativar o efeito.
+
+`ON_K_O` possui um procedimento específico: quando a carta é K.O.'d na área de Personagem, o timing é satisfeito e as condições são verificadas enquanto a carta ainda está nessa área. Se o efeito puder ser ativado, ele é ativado primeiro; depois disso, a carta é enviada à Lixeira e o efeito é resolvido com a fonte na Lixeira. Essa movimentação entre ativação e resolução é própria do procedimento `[On K.O.]` e não deve ser aplicada indiscriminadamente aos demais efeitos automáticos.
+
+Durante o processamento normal de dano na Vida, uma carta com `[Trigger]` só pode ter seu Trigger ativado pelo procedimento de dano quando puder ser adicionada à mão a partir da Vida. Se um efeito ou uma substituição impedir essa movimentação para a mão, o Trigger não pode ser ativado. Quando ativado pelo procedimento normal de dano, o Trigger resolve enquanto a carta não pertence a nenhuma área e, após a resolução, a carta é enviada à Lixeira, salvo indicação contrária. A ativação externa por `activate_ability` continua sendo um procedimento diferente e não aplica automaticamente essa movimentação.
+
+Se o timing de um efeito for satisfeito durante o processamento de dano, sua ativação normalmente ocorre depois que o processamento de dano correspondente termina. O procedimento especial de `[Trigger]` pode suspender o processamento de dano no momento previsto pelas regras para revelar e ativar o Trigger.
+
+### Processamento imediato de regras e término da partida
+
+O processamento de regras ocorre imediatamente quando o evento correspondente acontece, mesmo que outra ação ou operação esteja em andamento. A engine não deve adiar esse processamento até o término de uma sequência de efeitos.
+
+Quando o processamento de derrota começa, todos os jogadores que satisfazem uma condição de derrota naquele momento perdem a partida. Se ambos satisfizerem as condições, ambos perdem; esse resultado não deve ser convertido em empate nem produzir um vencedor inexistente por escolha arbitrária da engine.
+
+A operação `game_result` encerra imediatamente a partida quando é resolvida. O encerramento deve interromper a sequência atual, operações aninhadas, repetições, iterações e demais operações que ainda não foram resolvidas. Habilidades e decisões pendentes deixam de poder ser processadas depois do encerramento.
+
+O encerramento da partida também impede a execução de novas ações. O estado terminal e seu resultado devem permanecer registrados e disponíveis na visão da partida, respeitando as regras de informação pública e privada.
 
 ### Negação de timing
 
@@ -2330,6 +2497,28 @@ O schema não consegue verificar todas as referências e relações entre objeto
 
 * interpretação de `SELF`, `OPPONENT` e `ANY` em relação ao controlador da fonte da permissão;
 
+* obrigatoriedade de `event.actor` para `BLOCKER_ACTIVATED` e rejeição desse campo nos demais tipos de evento;
+
+* validade de `event.owner`, `event.actor` e `event.filter` conforme a semântica do tipo de evento;
+
+* validade de `game_result`, incluindo jogador, resultado e uso exclusivo como operação de efeito;
+
+* validade de `draw_up_to`, incluindo a expressão numérica utilizada como quantidade máxima;
+
+* validade de `set_power_to_zero`, incluindo seletor e duração;
+
+* validade de `set_base_cost` como operação e como modificador estático;
+
+* validade de `current_base_cost` em expressões, filtros e campos `total`;
+
+* validade de `deck_rule.rule.max_in_deck`, incluindo filtro e quantidade máxima;
+
+* utilização de filtros de construção de deck somente sobre características da definição das cartas que possam ser avaliadas durante a construção;
+
+* compatibilidade entre `once_per_turn`, `once_per_turn_key`, custos e a interrupção do pagamento conforme as regras oficiais;
+
+* preservação das condições de ativação registradas em eventos sem ignorar as regras de validade da fonte e de movimentação de cartas antes da ativação;
+
 * ausência de operações não reconhecidas.
 
 Códigos de erro:
@@ -2374,6 +2563,8 @@ Inclui:
 
 * validação dos decks;
 
+* aplicação de efeitos e regras de construção do deck, incluindo limites máximos, proibições e exceções de quantidade;
+
 * sorteio e escolha de primeiro jogador;
 
 * distribuição de Vida;
@@ -2400,11 +2591,25 @@ Inclui:
 
 * Blocker;
 
+* validação de que o jogador sendo atacado somente pode ativar Blocker uma vez durante aquela batalha;
+
+* validação de que `UNBLOCKABLE` impede a ativação de Blocker e não pode ser ignorado por permissões `BLOCK`;
+
+* registro único de `BLOCKER_ACTIVATED`, preservando a identidade da instância utilizada, o jogador que realizou a ação e o proprietário original da carta;
+
+* identificação, a partir da mesma ocorrência, das habilidades `ON_BLOCK` da fonte e das habilidades `ON_EVENT` que correspondam ao evento.
+
 * dano;
 
 * Trigger;
 
+* procedimento completo de ativação de Trigger durante dano na Vida, incluindo a impossibilidade de ativar Trigger quando a carta não puder ser adicionada à mão, a ausência temporária da carta em qualquer área durante a resolução e sua movimentação posterior para a Lixeira;
+
+* distinção entre o procedimento normal de Trigger por dano na Vida e a ativação externa de uma habilidade `TRIGGER` por `activate_ability`;
+
 * K.O.;
+
+* procedimento especial de `[On K.O.]`, incluindo a ativação enquanto a carta ainda está na área de Personagem, sua movimentação posterior para a Lixeira e a resolução do efeito com a fonte nessa zona;
 
 * movimentação entre zonas;
 
@@ -2417,6 +2622,18 @@ Inclui:
 * permissões de ações, incluindo elegibilidade de atores e ampliação de alvos legais;
 
 * condições de vitória;
+
+* processamento imediato das condições de derrota quando o evento correspondente ocorre;
+
+* derrota simultânea de todos os jogadores que satisfaçam as condições de derrota quando o processamento de derrota começa;
+
+* vitória imediata do jogador atacante quando, no momento em que o dano de um ataque ao Líder é determinado, o oponente já possui zero cartas na Vida, conforme a regra 7-1-4-1-1-1;
+
+* empate quando nenhum jogador puder interromper um loop infinito, conforme a regra 11-1-1-1;
+
+* concessão voluntária como procedimento externo de encerramento, que não pode ser imposta, alterada ou substituída por um efeito de carta;
+
+* distinção entre vitória ou derrota determinada por efeito de carta, derrota processada pelas regras, vitória determinada pelo procedimento de batalha, concessão e empate por loop infinito;
 
 * informação pública e privada;
 
@@ -2460,6 +2677,8 @@ O estado da partida deve representar, no mínimo:
 
 * ataques e batalhas em andamento;
 
+* identidade da ocorrência de Blocker em andamento, incluindo a instância utilizada, o jogador que realizou a ativação e o proprietário original da carta;
+
 * habilidades pendentes;
 
 * decisões pendentes;
@@ -2471,6 +2690,15 @@ O estado da partida deve representar, no mínimo:
 * flags;
 
 * estado do RNG.
+
+O estado da partida também deve representar seu encerramento e resultado final. No mínimo, deve ser possível identificar:
+
+* se a partida está ativa ou encerrada;
+* o vencedor, quando existir;
+* o conjunto de jogadores derrotados;
+* o motivo do encerramento, distinguindo pelo menos resultado determinado por efeito, processamento de derrota, vitória determinada por regra de batalha, concessão e empate por loop infinito.
+
+Uma derrota simultânea pode resultar em nenhum vencedor e em ambos os jogadores derrotados. Esse resultado não é um empate. Um empate por loop infinito tem nenhum vencedor e nenhum jogador derrotado. A engine deve preservar essa distinção no estado final.
 
 Cada carta em jogo precisa possuir uma identidade de instância independente do ID impresso. Duas cópias da mesma carta são instâncias distintas.
 
@@ -2516,7 +2744,11 @@ A engine deve preservar essas restrições até sua expiração, avaliando os fi
 
 * `apply(player, action)`: aplica uma ação válida.
 
+* `concede(player)`: registra a concessão voluntária do jogador e encerra a partida conforme as regras. Essa operação pertence à API externa da partida, não à DSL de cartas.
+
 * `playerView(player)`: retorna o estado que aquele jogador pode conhecer.
+
+Quando a partida estiver encerrada, `legalActions(player)` não oferece ações e `apply(player, action)` rejeita qualquer nova ação. `playerView(player)` continua retornando o estado terminal e o resultado final, sem expor informações ocultas às quais aquele jogador não tenha direito.
 
 A engine não deve expor cartas ocultas na visão do oponente.
 
@@ -2524,13 +2756,15 @@ A engine não deve expor cartas ocultas na visão do oponente.
 
 Os exemplos abaixo demonstram estruturas da DSL. Os valores impressos e textos devem ser conferidos com a base oficial de cartas antes da aprovação definitiva.
 
+Os exemplos preservam o valor histórico de `rules_version` sob o qual foram originalmente preparados. A atualização de `dsl_version` para 1.11 não atualiza automaticamente a versão das regras utilizada para sua aprovação. Cada exemplo e cada carta existente devem ser reavaliados conforme o Comprehensive Rules 1.2.2 antes de serem considerados dados aprovados para uma base atualizada.
+
 ### 19.1 Rocks D. Xebec — OP17-039
 
 Exemplo de habilidade de Líder que revela a carta do topo e verifica seu trait:
 
 ```json
 {
-  "dsl_version": "1.10",
+  "dsl_version": "1.11",
   "rules_version": "1.2.1",
   "id": "OP17-039",
   "name": "Rocks D. Xebec",
@@ -2614,7 +2848,7 @@ Exemplo de restrição de alvo de ataque enquanto a carta está descansada:
 
 ```json
 {
-  "dsl_version": "1.10",
+  "dsl_version": "1.11",
   "rules_version": "1.2.1",
   "id": "OP17-044",
   "name": "Captain John",
@@ -2655,7 +2889,7 @@ Exemplo de escolha feita pelo oponente:
 
 ```json
 {
-  "dsl_version": "1.10",
+  "dsl_version": "1.11",
   "rules_version": "1.2.1",
   "id": "OP17-049",
   "name": "Charlotte Linlin",
@@ -2710,7 +2944,7 @@ A condição exige que exista pelo menos um Personagem próprio na área de Pers
 
 ```json
 {
-  "dsl_version": "1.10",
+  "dsl_version": "1.11",
   "rules_version": "1.2.1",
   "id": "OP17-118",
   "name": "Rocks D. Xebec",
@@ -2775,7 +3009,7 @@ Exemplo de substituição de K.O. com custo de descarte:
 
 ```json
 {
-  "dsl_version": "1.10",
+  "dsl_version": "1.11",
   "rules_version": "1.2.1",
   "id": "OP17-045",
   "name": "Kyo",
@@ -2832,7 +3066,7 @@ Exemplo de olhar e reorganizar cartas do topo:
 
 ```json
 {
-  "dsl_version": "1.10",
+  "dsl_version": "1.11",
   "rules_version": "1.2.1",
   "id": "OP17-050",
   "name": "Streusen",
@@ -2877,7 +3111,7 @@ Exemplo de condição por quantidade de Personagens e seleção de um Personagem
 
 ```json
 {
-  "dsl_version": "1.10",
+  "dsl_version": "1.11",
   "rules_version": "1.2.1",
   "id": "EB02-022",
   "name": "Usopp",
@@ -3061,7 +3295,7 @@ Os seguintes cenários adicionais verificam os recursos introduzidos na versão 
 | 61 | Uma restrição global é aplicada antes de uma carta correspondente entrar no campo | A restrição continua válida quando a carta entra.                                     |
 | 62 | A duração da restrição global termina                                             | A restrição deixa de impedir a ação.                                                  |
 
-### 21.6 Efeito base — EB02-022 Usopp
+### 21.5 Efeito base — EB02-022 Usopp
 
 | #  | Situação                                                                 | Resultado esperado                                                            |
 |----|--------------------------------------------------------------------------|-------------------------------------------------------------------------------|
@@ -3108,42 +3342,100 @@ Os seguintes cenários adicionais verificam os recursos introduzidos na versão 
 
 ### 21.8 Counter efetivo — Portgas.D.Ace OP16-118
 
-| #  | Situação                                                                                  | Resultado esperado                                                        |
-|----|-------------------------------------------------------------------------------------------|---------------------------------------------------------------------------|
-| 93 | Uma carta com Counter impresso de 1000 recebe `counter` com `mode: "SET"` e `amount: 2000` | `effective_counter` passa a ser 2000, sem somar o Counter impresso.       |
-| 94 | Uma carta com Counter impresso de 1000 recebe `counter` com `mode: "ADD"` e `amount: 2000` | `effective_counter` passa a ser 3000.                                     |
-| 95 | Uma carta com Counter impresso de 1000 recebe `counter` sem informar `mode` e `amount: 2000` | O padrão `ADD` é aplicado e `effective_counter` passa a ser 3000.          |
+| #  | Situação                                                                                     | Resultado esperado                                                  |
+|----|----------------------------------------------------------------------------------------------|---------------------------------------------------------------------|
+| 93 | Uma carta com Counter impresso de 1000 recebe `counter` com `mode: "SET"` e `amount: 2000`   | `effective_counter` passa a ser 2000, sem somar o Counter impresso. |
+| 94 | Uma carta com Counter impresso de 1000 recebe `counter` com `mode: "ADD"` e `amount: 2000`   | `effective_counter` passa a ser 3000.                               |
+| 95 | Uma carta com Counter impresso de 1000 recebe `counter` sem informar `mode` e `amount: 2000` | O padrão `ADD` é aplicado e `effective_counter` passa a ser 3000.   |
 
 ### 21.9 Permissões de ações
 
-| #   | Situação                                                                                             | Resultado esperado                                                                                                  |
-|-----|------------------------------------------------------------------------------------------------------|---------------------------------------------------------------------------------------------------------------------|
-| 96  | `grant_permission` concede `ATTACK_TARGET` ao próprio Personagem para Personagens ativos do oponente | Os Personagens ativos correspondentes passam a ser alvos adicionais legais para ataques do ator.                    |
-| 97  | A duração de uma permissão `grant_permission` termina                                               | A permissão temporária deixa de ampliar a elegibilidade da ação.                                                    |
-| 98  | Uma habilidade estática declara `permission` com `ATTACK_TARGET`                                    | A permissão permanece válida enquanto a habilidade estática estiver ativa e sua condição for satisfeita.          |
-| 99  | Uma fonte estática sai de suas zonas ativas ou sua condição deixa de ser satisfeita                 | A permissão estática deixa de ser aplicada.                                                                         |
-| 100 | `grant_permission.actor` utiliza um `selector`                                                      | A seleção é resolvida uma única vez e as instâncias selecionadas recebem a permissão.                               |
-| 101 | `grant_permission.actor` utiliza um binding que contém várias cartas                                | Todas as instâncias do conjunto recebem a permissão.                                                               |
-| 102 | `grant_permission.actor` utiliza `actor_scope` e uma carta correspondente entra posteriormente     | A carta passa a receber a permissão quando satisfaz o escopo no momento da ação.                                     |
-| 103 | Uma seleção de atores retorna um conjunto vazio                                                    | Nenhum ator recebe a permissão e nenhuma instância é inventada.                                                     |
-| 104 | Uma carta deixa de corresponder a `actor_scope`                                                     | Ela deixa de receber a permissão dinâmica.                                                                          |
-| 105 | Uma carta correspondente entra na zona de `target_scope` depois da concessão                        | Ela passa a ser um alvo adicional elegível quando satisfaz o filtro.                                               |
-| 106 | Um alvo deixa de satisfazer o filtro de `target_scope`                                               | Ele deixa de ser elegível por essa permissão.                                                                       |
-| 107 | Uma permissão `ATTACK` é concedida a um Personagem recém-jogado                                     | O ator pode declarar ataque, respeitando estado, janela de batalha e demais restrições independentes.              |
-| 108 | Uma permissão `BLOCK` é concedida a uma carta sem `BLOCKER`                                        | O ator pode ser declarado como Blocker, respeitando estado e demais restrições independentes.                      |
-| 109 | Um atacante descansado possui permissão `ATTACK_TARGET`                                            | A permissão não permite declarar ataque enquanto o ator estiver descansado.                                        |
-| 110 | Uma carta é alvo básico e também corresponde a `target_scope`                                      | A carta aparece uma única vez no conjunto de alvos legais.                                                         |
-| 111 | Dois escopos de permissões incluem a mesma carta como alvo                                         | A carta aparece uma única vez no conjunto de alvos legais.                                                         |
-| 112 | Um alvo adicional permitido também está sujeito a `forbid` ou `restriction`                         | A proibição ou restrição continua impedindo a ação quando aplicável.                                               |
-| 113 | Uma permissão `ATTACK_TARGET` é aplicada sem informar `target_scope`                                | O JSON é rejeitado pelo schema.                                                                                     |
-| 114 | Uma permissão `ATTACK` ou `BLOCK` informa `target_scope`                                            | O JSON é rejeitado pelo schema.                                                                                     |
-| 115 | Um modificador estático `permission` utiliza um `selector` como `actor`                              | O JSON é rejeitado pelo schema.                                                                                     |
-| 116 | Uma permissão estática utiliza `actor_scope`                                                        | O conjunto de atores é reavaliado sem criar decisões pendentes.                                                    |
-| 117 | Uma permissão `ATTACK_TARGET` é concedida ao atacante                                              | Os alvos normalmente legais pelas regras básicas continuam legais.                                                |
-| 118 | Uma permissão `ATTACK` é concedida a uma carta sem `RUSH`                                           | A carta recebe a permissão de ataque, mas `has_keyword: RUSH` continua falso.                                       |
-| 119 | Uma permissão `BLOCK` é concedida a uma carta sem `BLOCKER`                                        | A carta recebe a permissão de bloquear, mas `has_keyword: BLOCKER` continua falso.                                  |
-| 120 | `owner: "SELF"` ou `owner: "OPPONENT"` é utilizado em um escopo de permissão                      | A referência é interpretada em relação ao controlador da fonte da permissão.                                       |
-| 121 | Um ator possui permissões `ATTACK` e `ATTACK_TARGET` simultaneamente                                | Pode atacar os alvos adicionais se todos os demais requisitos de ataque forem satisfeitos.                         |
+| #   | Situação                                                                                             | Resultado esperado                                                                                       |
+|-----|------------------------------------------------------------------------------------------------------|----------------------------------------------------------------------------------------------------------|
+| 96  | `grant_permission` concede `ATTACK_TARGET` ao próprio Personagem para Personagens ativos do oponente | Os Personagens ativos correspondentes passam a ser alvos adicionais legais para ataques do ator.         |
+| 97  | A duração de uma permissão `grant_permission` termina                                                | A permissão temporária deixa de ampliar a elegibilidade da ação.                                         |
+| 98  | Uma habilidade estática declara `permission` com `ATTACK_TARGET`                                     | A permissão permanece válida enquanto a habilidade estática estiver ativa e sua condição for satisfeita. |
+| 99  | Uma fonte estática sai de suas zonas ativas ou sua condição deixa de ser satisfeita                  | A permissão estática deixa de ser aplicada.                                                              |
+| 100 | `grant_permission.actor` utiliza um `selector`                                                       | A seleção é resolvida uma única vez e as instâncias selecionadas recebem a permissão.                    |
+| 101 | `grant_permission.actor` utiliza um binding que contém várias cartas                                 | Todas as instâncias do conjunto recebem a permissão.                                                     |
+| 102 | `grant_permission.actor` utiliza `actor_scope` e uma carta correspondente entra posteriormente       | A carta passa a receber a permissão quando satisfaz o escopo no momento da ação.                         |
+| 103 | Uma seleção de atores retorna um conjunto vazio                                                      | Nenhum ator recebe a permissão e nenhuma instância é inventada.                                          |
+| 104 | Uma carta deixa de corresponder a `actor_scope`                                                      | Ela deixa de receber a permissão dinâmica.                                                               |
+| 105 | Uma carta correspondente entra na zona de `target_scope` depois da concessão                         | Ela passa a ser um alvo adicional elegível quando satisfaz o filtro.                                     |
+| 106 | Um alvo deixa de satisfazer o filtro de `target_scope`                                               | Ele deixa de ser elegível por essa permissão.                                                            |
+| 107 | Uma permissão `ATTACK` é concedida a um Personagem recém-jogado                                      | O ator pode declarar ataque, respeitando estado, janela de batalha e demais restrições independentes.    |
+| 108 | Uma permissão `BLOCK` é concedida a uma carta sem `BLOCKER`                                          | O ator pode ser declarado como Blocker, respeitando estado e demais restrições independentes.            |
+| 109 | Um atacante descansado possui permissão `ATTACK_TARGET`                                              | A permissão não permite declarar ataque enquanto o ator estiver descansado.                              |
+| 110 | Uma carta é alvo básico e também corresponde a `target_scope`                                        | A carta aparece uma única vez no conjunto de alvos legais.                                               |
+| 111 | Dois escopos de permissões incluem a mesma carta como alvo                                           | A carta aparece uma única vez no conjunto de alvos legais.                                               |
+| 112 | Um alvo adicional permitido também está sujeito a `forbid` ou `restriction`                          | A proibição ou restrição continua impedindo a ação quando aplicável.                                     |
+| 113 | Uma permissão `ATTACK_TARGET` é aplicada sem informar `target_scope`                                 | O JSON é rejeitado pelo schema.                                                                          |
+| 114 | Uma permissão `ATTACK` ou `BLOCK` informa `target_scope`                                             | O JSON é rejeitado pelo schema.                                                                          |
+| 115 | Um modificador estático `permission` utiliza um `selector` como `actor`                              | O JSON é rejeitado pelo schema.                                                                          |
+| 116 | Uma permissão estática utiliza `actor_scope`                                                         | O conjunto de atores é reavaliado sem criar decisões pendentes.                                          |
+| 117 | Uma permissão `ATTACK_TARGET` é concedida ao atacante                                                | Os alvos normalmente legais pelas regras básicas continuam legais.                                       |
+| 118 | Uma permissão `ATTACK` é concedida a uma carta sem `RUSH`                                            | A carta recebe a permissão de ataque, mas `has_keyword: RUSH` continua falso.                            |
+| 119 | Uma permissão `BLOCK` é concedida a uma carta sem `BLOCKER`                                          | A carta recebe a permissão de bloquear, mas `has_keyword: BLOCKER` continua falso.                       |
+| 120 | `owner: "SELF"` ou `owner: "OPPONENT"` é utilizado em um escopo de permissão                         | A referência é interpretada em relação ao controlador da fonte da permissão.                             |
+| 121 | Um ator possui permissões `ATTACK` e `ATTACK_TARGET` simultaneamente                                 | Pode atacar os alvos adicionais se todos os demais requisitos de ataque forem satisfeitos.               |
+
+### 21.10 Eventos, resultados terminais e regras gerais da versão 1.11
+
+Os cenários abaixo verificam as semânticas gerais adicionadas ou esclarecidas na versão 1.11. Não dependem de IDs de cartas específicos.
+
+| #   | Situação                                                                                                    | Resultado esperado                                                                                                                                               |
+|-----|-------------------------------------------------------------------------------------------------------------|------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| 122 | O jogador sendo atacado ativa validamente um Blocker                                                        | O evento `BLOCKER_ACTIVATED` é registrado uma única vez e o timing `ON_BLOCK` da própria carta é identificado.                                                   |
+| 123 | O jogador sendo atacado já ativou um Blocker durante a batalha e tenta utilizar outro                       | A segunda ativação é recusada, mesmo que a outra carta possua `BLOCKER` ou permissão `BLOCK`.                                                                    |
+| 124 | Um ataque possui `UNBLOCKABLE`                                                                              | A engine não permite a ativação de Blocker contra esse ataque, mesmo que a carta possua permissão `BLOCK`.                                                       |
+| 125 | O oponente ativa validamente um Blocker e a habilidade observadora utiliza `actor: "OPPONENT"`              | O evento corresponde ao filtro de ator.                                                                                                                          |
+| 126 | O controlador ativa um Blocker e a habilidade observadora utiliza `actor: "OPPONENT"`                       | O evento não corresponde ao filtro de ator.                                                                                                                      |
+| 127 | Uma carta recebe permissão `BLOCK`, mas não é efetivamente utilizada como Blocker                           | Nenhum evento `BLOCKER_ACTIVATED` é registrado.                                                                                                                  |
+| 128 | Uma tentativa de Blocker é inválida e não é aceita                                                          | Nenhum evento `BLOCKER_ACTIVATED` é registrado.                                                                                                                  |
+| 129 | O proprietário da carta utilizada como Blocker não corresponde ao jogador que a ativou                      | `owner` e `actor` identificam corretamente os dois conceitos, sem confusão.                                                                                      |
+| 130 | Uma ativação válida de Blocker satisfaz uma habilidade `ON_BLOCK` e uma habilidade observadora `ON_EVENT`   | Ambas são identificadas a partir da mesma ocorrência, sem registrar duas ativações de Blocker.                                                                   |
+| 131 | A carta que satisfez o timing de um efeito automático sai de sua área antes da ativação desse efeito        | O efeito automático não é ativado nem resolvido, conforme a regra 8-1-3-1-3.                                                                                     |
+| 132 | Um personagem sofre K.O. e possui habilidade `[On K.O.]` válida                                             | O efeito é ativado enquanto a carta ainda está na área de Personagem, a carta é enviada à Lixeira e o efeito é resolvido na Lixeira.                             |
+| 133 | Uma carta com `[Trigger]` na Vida não pode ser adicionada à mão devido a efeito ou substituição             | O Trigger não pode ser ativado pelo procedimento normal de dano na Vida.                                                                                         |
+| 134 | Um Trigger é ativado pelo procedimento normal de dano na Vida                                               | A carta não pertence a nenhuma área durante a resolução e é enviada à Lixeira depois, salvo indicação contrária.                                                 |
+| 135 | Uma habilidade é ativada e, durante o pagamento de seus custos, um custo restante se torna impossível       | Os custos ainda possíveis são pagos, os já pagos não são desfeitos e o efeito posterior aos custos não é resolvido.                                              |
+| 136 | A situação anterior ocorre em uma habilidade com `once_per_turn`                                            | O limite permanece consumido e a habilidade não pode ser ativada novamente no mesmo turno.                                                                       |
+| 137 | Um custo obrigatório já é impossível antes da ativação                                                      | A habilidade não é ativada, nenhum custo é pago e nenhum limite de ativação é consumido.                                                                         |
+| 138 | Uma habilidade está totalmente invalidada antes de sua ativação                                             | A habilidade não é ativada, nenhuma escolha é apresentada e nenhum custo de ativação é pago.                                                                     |
+| 139 | Apenas uma parte de um efeito está invalidada                                                               | A parte inválida não ocorre, mas as demais partes válidas continuam sujeitas às regras normais.                                                                  |
+| 140 | Uma carta possui efeito invalidado                                                                          | A carta não passa a satisfazer `no_base_effect: true` por causa da invalidação.                                                                                  |
+| 141 | Um efeito automático ou ativado já foi ativado e resolvido e outro efeito tenta invalidá-lo retroativamente | A resolução já concluída não é invalidada retroativamente.                                                                                                       |
+| 142 | Uma carta cujo efeito foi invalidado recebe uma nova habilidade                                             | A nova habilidade não é automaticamente invalidada, salvo indicação contrária.                                                                                   |
+| 143 | Uma operação `if` representa uma condição não satisfeita da qual dependem cláusulas posteriores             | As operações dependentes são colocadas dentro de `then` e não são resolvidas quando a condição não é satisfeita.                                                 |
+| 144 | Uma cláusula `then` anterior não pode ser executada, mas sua condição `if` foi satisfeita                   | As cláusulas posteriores permitidas pelo texto continuam podendo ser resolvidas.                                                                                 |
+| 145 | Uma operação `draw_up_to` tem máximo maior que zero                                                         | O jogador pode encerrar a ação ou comprar uma carta em cada etapa, até atingir o máximo ou encerrar.                                                             |
+| 146 | O jogador escolhe encerrar uma operação `draw_up_to`                                                        | Nenhuma carta adicional é comprada e a operação termina.                                                                                                         |
+| 147 | Uma operação `draw_up_to` possui máximo zero ou negativo                                                    | Nenhuma carta é comprada.                                                                                                                                        |
+| 148 | Uma operação `draw_up_to` continua quando o deck está sem cartas                                            | A engine aplica imediatamente a condição normal de derrota por deck vazio.                                                                                       |
+| 149 | `set_power_to_zero` é aplicado a uma carta com poder positivo                                               | O poder é reduzido pelo valor que possuía no momento da ativação durante a duração indicada.                                                                     |
+| 150 | `set_power_to_zero` é aplicado a uma carta com poder negativo                                               | Nenhuma alteração de poder é produzida por essa operação.                                                                                                        |
+| 151 | Um efeito posterior aumenta o poder de uma carta afetada por `set_power_to_zero`                            | O modificador posterior é aplicado normalmente; o efeito não funciona como um limite permanente de zero.                                                         |
+| 152 | Dois efeitos `set_base_power` definem valores diferentes para a mesma carta                                 | O maior valor é aplicado, independentemente da ordem de declaração dos efeitos.                                                                                  |
+| 153 | Dois efeitos `set_base_cost` definem valores diferentes para a mesma carta                                  | O maior valor é aplicado, independentemente da ordem de declaração dos efeitos.                                                                                  |
+| 154 | Uma operação ou modificador `set_base_cost` é aplicado                                                      | `current_base_cost` é alterado sem modificar o valor impresso `base_cost`.                                                                                       |
+| 155 | Uma expressão, filtro ou total consulta `current_base_cost`                                                 | O valor base atual é utilizado e não confundido com o custo impresso ou o custo efetivo final.                                                                   |
+| 156 | Uma regra `max_in_deck` limita cartas que correspondem a determinado filtro                                 | O deck é aceito somente quando a quantidade total correspondente não ultrapassa o limite declarado.                                                              |
+| 157 | Uma regra `forbid_in_deck` corresponde a uma carta incluída no deck                                         | A composição do deck é rejeitada.                                                                                                                                |
+| 158 | Uma regra `unlimited_copies` está ativa                                                                     | O limite padrão de quatro cópias do número de carta abrangido é removido, mas as demais regras de construção continuam sendo aplicadas.                          |
+| 159 | Uma carta possui mais de uma regra de construção de deck aplicável                                          | Todas as restrições e exceções são avaliadas em conjunto conforme o escopo de cada efeito.                                                                       |
+| 160 | Um evento `BLOCKER_ACTIVATED` não informa `actor`                                                           | O JSON é rejeitado pelo schema.                                                                                                                                  |
+| 161 | Um evento de outro tipo informa `actor`                                                                     | O JSON é rejeitado pelo schema da versão 1.11.                                                                                                                   |
+| 162 | `game_result` determina `player: "SELF"` com `result: "WIN"`                                                | O controlador da habilidade é declarado vencedor e a partida termina imediatamente.                                                                              |
+| 163 | `game_result` determina `player: "OPPONENT"` com `result: "LOSE"`                                           | O oponente é declarado perdedor, o controlador da habilidade vence e a partida termina imediatamente.                                                            |
+| 164 | `game_result` é executada dentro de uma operação aninhada ou sequência                                      | A partida termina e nenhuma operação posterior, interna ou externa à operação aninhada, é executada.                                                             |
+| 165 | Existem habilidades ou decisões pendentes quando `game_result` é resolvida                                  | A partida termina e as habilidades e decisões pendentes deixam de poder ser processadas.                                                                         |
+| 166 | Ambos os jogadores satisfazem condições de derrota quando o processamento de derrota começa                 | Ambos perdem; não existe vencedor e o resultado não é classificado como empate.                                                                                  |
+| 167 | O oponente possui zero cartas na Vida quando o dano de um ataque ao Líder é determinado                     | O jogador atacante vence imediatamente conforme a regra de batalha, sem depender de `game_result`.                                                               |
+| 168 | Nenhum jogador consegue interromper um loop infinito                                                        | A partida termina em empate, sem vencedor ou perdedor, conforme a regra 11-1-1-1.                                                                                |
+| 169 | Um jogador concede a partida                                                                                | A concessão é registrada pela API externa, o jogador perde imediatamente e nenhum efeito de carta pode forçá-la ou substituí-la.                                 |
+| 170 | A partida já está encerrada e um jogador consulta `legalActions`                                            | Nenhuma ação legal é oferecida.                                                                                                                                  |
+| 171 | A partida já está encerrada e um jogador tenta utilizar `apply`                                             | A ação é rejeitada.                                                                                                                                              |
+| 172 | A partida termina por qualquer procedimento reconhecido                                                     | O estado terminal preserva o vencedor, os jogadores derrotados e o motivo do encerramento, permitindo distinguir derrota simultânea de empate por loop infinito. |
 
 ### 22. Prompt de tradução
 
@@ -3231,7 +3523,31 @@ O prompt utilizado para converter cartas em JSON deve impor as seguintes regras:
 
 * Conferir todas as referências e bindings.
 
-* Usar `dsl_version: "1.10"`.
+* Usar `dsl_version: "1.11"`.
+
+* Utilizar `rules_version: "1.2.2"` para novas traduções baseadas na versão normativa atual do Comprehensive Rules.
+
+* Utilizar `draw_up_to` quando o texto determinar a compra de até uma quantidade máxima de cartas, permitindo ao jogador encerrar a ação após cada compra individual. Utilizar `draw` para quantidades fixas.
+
+* Utilizar `set_power_to_zero` quando o texto determinar a redução do poder do alvo pelo valor de seu poder atual no momento da ativação, respeitando a duração e a semântica definida nesta especificação.
+
+* Utilizar `set_base_cost` quando o texto determinar um valor para o custo base atual. Diferenciar `base_cost`, `current_base_cost` e `cost`.
+
+* Utilizar `BLOCKER_ACTIVATED` em `ON_EVENT` para observar uma ativação válida de Blocker. Informar obrigatoriamente `actor`, distinguindo o jogador que realizou a ação do proprietário da carta identificado por `owner`.
+
+* Utilizar `ON_BLOCK` para a habilidade própria da carta efetivamente ativada como Blocker. Não utilizar esse timing como substituto de um evento global.
+
+* Utilizar `game_result` somente quando o texto de uma carta determinar diretamente que um jogador vence ou perde a partida. Não utilizar essa operação para representar derrota normal, derrota simultânea, empate por loop infinito ou concessão.
+
+* Utilizar `deck_rule.rule.max_in_deck` quando o texto estabelecer um limite máximo de cartas que satisfaçam determinado filtro durante a construção do deck. Utilizar `forbid_in_deck` para proibição e `unlimited_copies` somente para a exceção ao limite padrão de cópias.
+
+* Não representar efeitos invalidados por meio de `may`, escolhas artificiais ou condições que não estejam no texto da carta. Um efeito totalmente invalidado não pode ser ativado, escolhido ou ter seus custos pagos.
+
+* Aninhar em `if.then` todas as operações que dependam de uma cláusula condicional anterior. Preservar a distinção entre a condição `if` não satisfeita e uma operação `then` que não pôde ser executada.
+
+* Distinguir o procedimento normal de ativação de `[Trigger]` durante dano na Vida de uma ativação externa realizada por `activate_ability`.
+
+* Preservar a semântica especial de `[On K.O.]`: ativação enquanto a carta ainda está na área de Personagem, movimentação para a Lixeira após a ativação e resolução na Lixeira.
 
 * Preservar o texto original em `source_text` quando disponível.
 
@@ -3252,6 +3568,8 @@ Uma carta somente pode entrar no banco aprovado quando:
 * Sua situação de implementação está correta.
 
 Uma alteração no schema ou na semântica exige revalidação das cartas existentes.
+
+A atualização de `dsl_version` não altera automaticamente `rules_version`. Cada carta deve preservar a versão das regras sob a qual foi efetivamente revisada e aprovada. Para migrar uma carta para a versão normativa 1.2.2, é necessário reavaliar seu texto, suas habilidades, suas condições, seus custos e seus efeitos conforme as regras atualizadas. Somente após essa revisão o campo `rules_version` deve ser alterado para `1.2.2`.
 
 ### 24. Limites
 
@@ -3278,12 +3596,12 @@ O schema abaixo é parte normativa desta especificação. Um JSON de carta só �
 ```json
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://fl-op-cl.example/schemas/one-piece-card-1.10.schema.json",
-  "title": "One Piece TCG Card DSL 1.10",
+  "$id": "https://fl-op-cl.example/schemas/one-piece-card-1.11.schema.json",
+  "title": "One Piece TCG Card DSL 1.11",
   "type": "object",
   "properties": {
     "dsl_version": {
-      "const": "1.10"
+      "const": "1.11"
     },
     "rules_version": {
       "type": "string",
@@ -3426,6 +3744,9 @@ O schema abaixo é parte normativa desta especificação. Um JSON de carta só �
       "enum": ["SELF", "OPPONENT"]
     },
     "owner": {
+      "enum": ["SELF", "OPPONENT", "ANY"]
+    },
+    "event_actor": {
       "enum": ["SELF", "OPPONENT", "ANY"]
     },
     "zone": {
@@ -3912,6 +4233,14 @@ O schema abaixo é parte normativa desta especificação. Um JSON de carta só �
         {
           "type": "object",
           "properties": {
+            "current_base_cost": {"$ref": "#/$defs/numeric_filter"}
+          },
+          "required": ["current_base_cost"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
             "power": {"$ref": "#/$defs/numeric_filter"}
           },
           "required": ["power"],
@@ -3974,7 +4303,7 @@ O schema abaixo é parte normativa desta especificação. Um JSON de carta só �
           "type": "object",
           "properties": {
             "field": {
-              "enum": ["cost", "base_cost", "power", "base_power", "current_base_power"]
+              "enum": ["cost", "base_cost", "current_base_cost", "power", "base_power", "current_base_power"]
             },
             "operator": {"$ref": "#/$defs/comparison"},
             "value": {"$ref": "#/$defs/expr"}
@@ -4503,6 +4832,16 @@ O schema abaixo é parte normativa desta especificação. Um JSON de carta só �
         {
           "type": "object",
           "properties": {
+            "op": {"const": "draw_up_to"},
+            "player": {"$ref": "#/$defs/player"},
+            "count": {"$ref": "#/$defs/expr"}
+          },
+          "required": ["op", "player", "count"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
             "op": {"const": "mill"},
             "player": {"$ref": "#/$defs/player"},
             "count": {"$ref": "#/$defs/expr"}
@@ -4658,6 +4997,16 @@ O schema abaixo é parte normativa desta especificação. Um JSON de carta só �
         {
           "type": "object",
           "properties": {
+            "op": {"const": "set_power_to_zero"},
+            "select": {"$ref": "#/$defs/selector"},
+            "duration": {"$ref": "#/$defs/duration"}
+          },
+          "required": ["op", "select", "duration"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
             "op": {"const": "modify_cost"},
             "select": {"$ref": "#/$defs/selector"},
             "amount": {"$ref": "#/$defs/expr"},
@@ -4670,6 +5019,17 @@ O schema abaixo é parte normativa desta especificação. Um JSON de carta só �
           "type": "object",
           "properties": {
             "op": {"const": "set_base_power"},
+            "select": {"$ref": "#/$defs/selector"},
+            "value": {"$ref": "#/$defs/expr"},
+            "duration": {"$ref": "#/$defs/duration"}
+          },
+          "required": ["op", "select", "value", "duration"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "op": {"const": "set_base_cost"},
             "select": {"$ref": "#/$defs/selector"},
             "value": {"$ref": "#/$defs/expr"},
             "duration": {"$ref": "#/$defs/duration"}
@@ -4788,6 +5148,16 @@ O schema abaixo é parte normativa desta especificação. Um JSON de carta só �
           "additionalProperties": false
         }
       ]
+        {
+          "type": "object",
+          "properties": {
+            "op": {"const": "game_result"},
+            "player": {"$ref": "#/$defs/player"},
+            "result": {"enum": ["WIN", "LOSE"]}
+          },
+          "required": ["op", "player", "result"],
+          "additionalProperties": false
+        },
     },
     "action": {
       "enum": [
@@ -4838,6 +5208,21 @@ O schema abaixo é parte normativa desta especificação. Um JSON de carta só �
           "type": "object",
           "properties": {
             "type": {"const": "set_base_power"},
+            "target": {
+              "anyOf": [
+                {"const": "$self"},
+                {"$ref": "#/$defs/selector"}
+              ]
+            },
+            "value": {"$ref": "#/$defs/expr"}
+          },
+          "required": ["type", "target", "value"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {"const": "set_base_cost"},
             "target": {
               "anyOf": [
                 {"const": "$self"},
@@ -4960,10 +5345,12 @@ O schema abaixo é parte normativa desta especificação. Um JSON de carta só �
             "EVENT_ACTIVATED",
             "DAMAGE_TAKEN",
             "LIFE_COUNT_CHANGED",
-            "DON_RETURNED_TO_DECK"
+            "DON_RETURNED_TO_DECK",
+            "BLOCKER_ACTIVATED"
           ]
         },
         "owner": {"$ref": "#/$defs/owner"},
+        "actor": {"$ref": "#/$defs/event_actor"},
         "filter": {"$ref": "#/$defs/filter"},
         "from": {"$ref": "#/$defs/zone"},
         "cause": {
@@ -4978,6 +5365,16 @@ O schema abaixo é parte normativa desta especificação. Um JSON de carta só �
         "count": {"$ref": "#/$defs/numeric_filter"}
       },
       "required": ["type", "owner"],
+      "allOf": [
+        {
+          "if": {
+            "properties": {"type": {"const": "BLOCKER_ACTIVATED"}},
+            "required": ["type"]
+          },
+          "then": {"required": ["actor"]},
+          "else": {"not": {"required": ["actor"]}}
+        }
+      ],
       "additionalProperties": false
     },
     "ability": {
@@ -5151,6 +5548,22 @@ O schema abaixo é parte normativa desta especificação. Um JSON de carta só �
                     "unlimited_copies": {"const": true}
                   },
                   "required": ["unlimited_copies"],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "max_in_deck": {
+                      "type": "object",
+                      "properties": {
+                        "filter": {"$ref": "#/$defs/filter"},
+                        "count": {"type": "integer", "minimum": 0}
+                      },
+                      "required": ["filter", "count"],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": ["max_in_deck"],
                   "additionalProperties": false
                 }
               ]
